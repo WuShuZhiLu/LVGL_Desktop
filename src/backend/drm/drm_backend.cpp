@@ -308,11 +308,12 @@ lv_display_t *DrmBackend::create_lv_display()
                             LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_user_data(m_lv_disp, this);
 
+    /* conf 的 rotation 为用户视角顺时针角度;LVGL 枚举方向相反,90/270 互换映射 */
     switch (m_rotation)
     {
-    case 90:  lv_display_set_rotation(m_lv_disp, LV_DISPLAY_ROTATION_90);  break;
+    case 90:  lv_display_set_rotation(m_lv_disp, LV_DISPLAY_ROTATION_270); break;
     case 180: lv_display_set_rotation(m_lv_disp, LV_DISPLAY_ROTATION_180); break;
-    case 270: lv_display_set_rotation(m_lv_disp, LV_DISPLAY_ROTATION_270); break;
+    case 270: lv_display_set_rotation(m_lv_disp, LV_DISPLAY_ROTATION_90);  break;
     default:  break;
     }
     return m_lv_disp;
