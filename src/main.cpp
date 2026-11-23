@@ -7,6 +7,7 @@
  */
 #include "backend/backend.h"
 #include "core/conf.h"
+#include "core/log.h"
 
 #include <lvgl.h>
 
@@ -45,11 +46,16 @@ static void make_test_screen(lv_obj_t *scr, int dpi, float scale)
 
 int main(int argc, char *argv[])
 {
+    if (log_init("/etc/ldesk/zlog.conf", "zlog.conf") != 0)
+    {
+        fprintf(stderr, "ldesk: zlog conf not found, fallback to stderr\n");
+    }
+
     const char *conf_path = (argc > 1) ? argv[1] : "/etc/ldesk/ldesk.conf";
     Conf conf;
     if (conf_load(conf_path, conf) != 0)
     {
-        fprintf(stderr, "ldesk: cannot load %s, using defaults\n", conf_path);
+        LDESK_LOGW("cannot load %s, using defaults", conf_path);
     }
 
 #if LDESK_HAS_DRM
@@ -60,7 +66,8 @@ int main(int argc, char *argv[])
 
     if (!backend.init(conf.display))
     {
-        fprintf(stderr, "ldesk: backend init failed\n");
+        LDESK_LOGE("backend init failed");
+        log_deinit();
         return 1;
     }
 
@@ -70,7 +77,8 @@ int main(int argc, char *argv[])
     lv_display_t *disp = backend.create_lv_display();
     if (disp == nullptr)
     {
-        fprintf(stderr, "ldesk: create lv display failed\n");
+        LDESK_LOGE("create lv display failed");
+        log_deinit();
         return 1;
     }
     if (backend.dpi() > 0)
@@ -79,6 +87,7 @@ int main(int argc, char *argv[])
     }
 
     make_test_screen(lv_screen_active(), backend.dpi(), conf.ui.scale);
+    LDESK_LOGI("enter main loop");
 
     while (true)
     {
@@ -87,5 +96,6 @@ int main(int argc, char *argv[])
     }
 
     backend.deinit();
+    log_deinit();
     return 0;
 }

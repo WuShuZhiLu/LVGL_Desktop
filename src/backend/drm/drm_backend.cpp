@@ -8,6 +8,7 @@
  */
 #include "drm_backend.h"
 #include "core/conf.h"
+#include "core/log.h"
 
 #include <cerrno>
 #include <cmath>
@@ -18,8 +19,6 @@
 #include <unistd.h>
 
 #include <drm_fourcc.h>
-#include <xf86drm.h>
-#include <xf86drmMode.h>
 
 namespace ldesk
 {
@@ -32,7 +31,7 @@ namespace
  */
 void drm_fail(const char *what)
 {
-    fprintf(stderr, "ldesk drm: %s failed: %s\n", what, strerror(errno));
+    LDESK_LOGE("%s failed: %s", what, strerror(errno));
 }
 
 } /* namespace */
@@ -112,6 +111,7 @@ bool DrmBackend::pick_connector(const ConfDisplay &conf)
 
         m_width = mode->hdisplay;
         m_height = mode->vdisplay;
+        m_mode = *mode;
 
         /* 由 EDID 物理尺寸计算 dpi;invalid 时保持 0(auto 失败) */
         if (conf.dpi == 0 && chosen->mmWidth > 0 && chosen->mmHeight > 0)
@@ -126,15 +126,32 @@ bool DrmBackend::pick_connector(const ConfDisplay &conf)
             m_dpi = conf.dpi;
         }
 
-        /* 借用 encoder 找 CRTC */
-        if (chosen->encoder_id != 0)
+        /* 选 CRTC:优先 encoder 当前绑定;否则按 possible_crtcs 位图配对
+         * RK3588 的 CRTC(VideoPort) 与 connector 有配对约束,不能盲取 crtcs[0] */
+        drmModeEncoder *enc = (chosen->encoder_id != 0) ?
+                                  drmModeGetEncoder(m_fd, chosen->encoder_id) : nullptr;
+        if (enc == nullptr && chosen->count_encoders > 0)
         {
-            drmModeEncoder *enc = drmModeGetEncoder(m_fd, chosen->encoder_id);
-            if (enc != nullptr)
+            enc = drmModeGetEncoder(m_fd, chosen->encoders[0]);
+        }
+        if (enc != nullptr)
+        {
+            if (enc->crtc_id != 0)
             {
                 m_crtc_id = enc->crtc_id;
-                drmModeFreeEncoder(enc);
             }
+            else
+            {
+                for (int idx = 0; idx < res->count_crtcs; idx++)
+                {
+                    if (enc->possible_crtcs & (1U << idx))
+                    {
+                        m_crtc_id = res->crtcs[idx];
+                        break;
+                    }
+                }
+            }
+            drmModeFreeEncoder(enc);
         }
         if (m_crtc_id == 0 && res->count_crtcs > 0)
         {
@@ -149,13 +166,13 @@ bool DrmBackend::pick_connector(const ConfDisplay &conf)
     {
         if (chosen == nullptr)
         {
-            fprintf(stderr, "ldesk drm: no connected connector matching '%s' (connected: %s)\n",
-                    conf.connector.c_str(),
-                    conn_list.empty() ? "none" : conn_list.c_str());
+            LDESK_LOGE("no connected connector matching '%s' (connected: %s)",
+                        conf.connector.c_str(),
+                        conn_list.empty() ? "none" : conn_list.c_str());
         }
         else if (chosen->count_modes == 0)
         {
-            fprintf(stderr, "ldesk drm: connector %s has no mode\n", m_conn_name);
+            LDESK_LOGE("connector %s has no mode", m_conn_name);
         }
         else
         {
@@ -222,15 +239,15 @@ bool DrmBackend::init(const ConfDisplay &conf)
     }
 
     if (drmModeSetCrtc(m_fd, m_crtc_id, m_fb_id, 0, 0,
-                       &m_conn_id, 1, nullptr) != 0)
+                       &m_conn_id, 1, &m_mode) != 0)
     {
         drm_fail("set crtc");
         return false;
     }
 
-    fprintf(stderr, "ldesk drm: %s %ux%u crtc=%u stride=%u dpi=%d rotation=%d\n",
-            m_conn_name, m_width, m_height, m_crtc_id, m_stride,
-            m_dpi, m_rotation);
+    LDESK_LOGI("%s %ux%u@%uHz crtc=%u stride=%u dpi=%d rotation=%d",
+               m_conn_name, m_mode.hdisplay, m_mode.vdisplay,
+               m_mode.vrefresh, m_crtc_id, m_stride, m_dpi, m_rotation);
     return true;
 }
 

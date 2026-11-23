@@ -16,6 +16,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(LDESK_BUILD_TESTS "build unit tests" ON)
 
+include(GNUInstallDirs)  # 供 zlog 子目录使用 CMAKE_INSTALL_INCLUDEDIR 等变量
+
 find_package(Threads REQUIRED)
 
 # ---- 依赖: LVGL9 (git submodule, 钉 v9.2.2) ----
@@ -23,6 +25,9 @@ set(LV_CONF_PATH "${CMAKE_CURRENT_SOURCE_DIR}/conf/lv_conf.h" CACHE STRING "" FO
 set(LV_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(LV_BUILD_DEMOS OFF CACHE BOOL "" FORCE)
 add_subdirectory(third_party/lvgl)
+
+# ---- 依赖: zlog (git submodule, 钉 1.2.20, 静态目标 zlog_s) ----
+add_subdirectory(third_party/zlog/src zlog-build)
 
 # ---- 依赖: libdrm (git submodule, 钉 libdrm-2.4.134, meson 交叉编译为静态库) ----
 find_program(MESON_EXECUTABLE meson)
@@ -72,6 +77,7 @@ set(LDESK_HAS_DRM 1)
 add_executable(ldesk
     src/main.cpp
     src/core/conf.cpp
+    src/core/log.cpp
     src/backend/drm/drm_backend.cpp
 )
 target_include_directories(ldesk PRIVATE
@@ -86,7 +92,7 @@ target_compile_definitions(ldesk PRIVATE
     LDESK_HAS_DRM=${LDESK_HAS_DRM}
     LDESK_VERSION="${PROJECT_VERSION}"
 )
-target_link_libraries(ldesk PRIVATE lvgl::lvgl Threads::Threads)
+target_link_libraries(ldesk PRIVATE lvgl::lvgl zlog_s Threads::Threads)
 add_dependencies(ldesk libdrm)
 target_link_libraries(ldesk PRIVATE "${LIBDRM_INSTALL_DIR}/lib/libdrm.a")
 # 全静态链接:部署机不要求特定 glibc/libstdc++ 版本

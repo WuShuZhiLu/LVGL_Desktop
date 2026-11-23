@@ -23,6 +23,7 @@ git submodule update --init
 
 - `third_party/lvgl` — tag `v9.2.2`
 - `third_party/libdrm` — tag `libdrm-2.4.134`
+- `third_party/zlog` — tag `1.2.20`(日志库,静态链接)
 
 ## 构建交叉编译
 
@@ -44,6 +45,7 @@ cmake --build build-aarch64 -j$(nproc)
 ```bash
 scp build-aarch64/ldesk <板子>:/usr/local/bin/
 scp conf/ldesk.conf <板子>:/etc/ldesk/ldesk.conf
+scp conf/zlog.conf <板子>:/etc/ldesk/zlog.conf
 ```
 
 板上运行前确认 DRM 未被占用(停止 X/console 桌面):
