@@ -9,7 +9,9 @@
 #include "drm_backend.h"
 #include "core/conf.h"
 
+#include <cerrno>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -21,6 +23,19 @@
 
 namespace ldesk
 {
+
+namespace
+{
+
+/**
+ * @brief  打印后端失败原因
+ */
+void drm_fail(const char *what)
+{
+    fprintf(stderr, "ldesk drm: %s failed: %s\n", what, strerror(errno));
+}
+
+} /* namespace */
 
 DrmBackend::DrmBackend() = default;
 
@@ -34,10 +49,12 @@ bool DrmBackend::pick_connector(const ConfDisplay &conf)
     drmModeRes *res = drmModeGetResources(m_fd);
     if (res == nullptr)
     {
+        drm_fail("get resources");
         return false;
     }
 
     drmModeConnector *chosen = nullptr;
+    std::string conn_list;  /* 已连接 connector 清单,失败时用于诊断 */
     for (int idx = 0; idx < res->count_connectors; idx++)
     {
         drmModeConnector *conn = drmModeGetConnector(m_fd, res->connectors[idx]);
@@ -52,18 +69,27 @@ bool DrmBackend::pick_connector(const ConfDisplay &conf)
                  drmModeGetConnectorTypeName(conn->connector_type),
                  conn->connector_type_id);
 
+        if (conn->connection == DRM_MODE_CONNECTED)
+        {
+            if (!conn_list.empty())
+            {
+                conn_list += ",";
+            }
+            conn_list += conn_name;
+        }
+
         bool name_match = conf.connector.empty() ||
                           strstr(conn_name, conf.connector.c_str()) != nullptr;
         if (conn->connection == DRM_MODE_CONNECTED && name_match)
         {
             chosen = conn;
             m_conn_id = conn->connector_id;
+            strncpy(m_conn_name, conn_name, sizeof(m_conn_name) - 1);
             break;
         }
         drmModeFreeConnector(conn);
     }
 
-    bool ret = false;
     if (chosen != nullptr && chosen->count_modes > 0)
     {
         /* 优先用 preferred mode;配置指定了宽高则匹配之 */
@@ -114,14 +140,32 @@ bool DrmBackend::pick_connector(const ConfDisplay &conf)
         {
             m_crtc_id = res->crtcs[0];
         }
-        m_crtc_id = (m_crtc_id != 0);
     }
 
     m_rotation = (conf.rotation / 90) % 4 * 90;
 
+    bool ok = (chosen != nullptr && chosen->count_modes > 0 && m_crtc_id != 0);
+    if (!ok)
+    {
+        if (chosen == nullptr)
+        {
+            fprintf(stderr, "ldesk drm: no connected connector matching '%s' (connected: %s)\n",
+                    conf.connector.c_str(),
+                    conn_list.empty() ? "none" : conn_list.c_str());
+        }
+        else if (chosen->count_modes == 0)
+        {
+            fprintf(stderr, "ldesk drm: connector %s has no mode\n", m_conn_name);
+        }
+        else
+        {
+            drm_fail("no crtc");
+        }
+    }
+
     drmModeFreeConnector(chosen);
     drmModeFreeResources(res);
-    return ret;
+    return ok;
 }
 
 bool DrmBackend::init(const ConfDisplay &conf)
@@ -129,6 +173,7 @@ bool DrmBackend::init(const ConfDisplay &conf)
     m_fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
     if (m_fd < 0)
     {
+        drm_fail("open /dev/dri/card0");
         return false;
     }
 
@@ -144,6 +189,7 @@ bool DrmBackend::init(const ConfDisplay &conf)
     create_req.bpp = 32;
     if (drmIoctl(m_fd, DRM_IOCTL_MODE_CREATE_DUMB, &create_req) != 0)
     {
+        drm_fail("create dumb buffer");
         return false;
     }
     m_handle = create_req.handle;
@@ -154,11 +200,13 @@ bool DrmBackend::init(const ConfDisplay &conf)
     map_req.handle = m_handle;
     if (drmIoctl(m_fd, DRM_IOCTL_MODE_MAP_DUMB, &map_req) != 0)
     {
+        drm_fail("map dumb buffer");
         return false;
     }
     m_map = mmap(nullptr, m_size, PROT_READ | PROT_WRITE, MAP_SHARED, m_fd, map_req.offset);
     if (m_map == MAP_FAILED)
     {
+        drm_fail("mmap framebuffer");
         m_map = nullptr;
         return false;
     }
@@ -169,15 +217,20 @@ bool DrmBackend::init(const ConfDisplay &conf)
     if (drmModeAddFB2(m_fd, m_width, m_height, DRM_FORMAT_XRGB8888,
                       handles, pitches, offsets, &m_fb_id, 0) != 0)
     {
+        drm_fail("add framebuffer");
         return false;
     }
 
     if (drmModeSetCrtc(m_fd, m_crtc_id, m_fb_id, 0, 0,
                        &m_conn_id, 1, nullptr) != 0)
     {
+        drm_fail("set crtc");
         return false;
     }
 
+    fprintf(stderr, "ldesk drm: %s %ux%u crtc=%u stride=%u dpi=%d rotation=%d\n",
+            m_conn_name, m_width, m_height, m_crtc_id, m_stride,
+            m_dpi, m_rotation);
     return true;
 }
 

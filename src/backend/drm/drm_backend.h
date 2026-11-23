@@ -43,6 +43,7 @@ private:
     int m_height = 0;            ///< 实际生效高度
     int m_dpi = 0;               ///< EDID 计算出的 dpi,0 表示未知
     int m_rotation = 0;          ///< 旋转角度(0/90/180/270)
+    char m_conn_name[32] = {};   ///< 选中的 connector 名称,日志用
 
     lv_display_t *m_lv_disp = nullptr;
     void         *m_draw_buf = nullptr;  ///< LVGL 绘制缓冲
