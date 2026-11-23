@@ -53,6 +53,7 @@ private:
 
     lv_display_t *m_lv_disp = nullptr;
     void         *m_draw_buf = nullptr;  ///< LVGL 绘制缓冲
+    void         *m_rot_buf = nullptr;    ///< 旋转临时缓冲(M2 后可换 RGA blit)
 
     /**
      * @brief  按名称或取第一个已连接的 connector

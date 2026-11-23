@@ -264,16 +264,43 @@ lv_display_t *DrmBackend::create_lv_display()
     m_lv_disp = lv_display_create(m_width, m_height);
     lv_display_set_flush_cb(m_lv_disp, [](lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
     {
+        /* LVGL9 分块模式不代做旋转,按官方 fbdev 驱动约定:
+         * 像素旋转 + 区域坐标旋转,再按物理坐标写入显存。
+         * TODO(M4): RK3588S 上换 RGA blit,或探测 plane 扫描输出硬件旋转 */
         auto *self = static_cast<DrmBackend *>(lv_display_get_user_data(disp));
+        const lv_display_rotation_t rot = lv_display_get_rotation(disp);
+
         int32_t w = lv_area_get_width(area);
         int32_t h = lv_area_get_height(area);
-        const uint32_t src_stride = (uint32_t)w * 4;
+        const uint32_t px = lv_color_format_get_size(lv_display_get_color_format(disp));
+        const uint32_t src_stride = lv_draw_buf_width_to_stride(w, lv_display_get_color_format(disp));
+
+        if (rot != LV_DISPLAY_ROTATION_0)
+        {
+            /* 旋转像素缓冲 */
+            const size_t buf_size = (size_t)w * h * px;
+            self->m_rot_buf = realloc(self->m_rot_buf, buf_size);
+            const uint32_t dst_stride = lv_draw_buf_width_to_stride(h, lv_display_get_color_format(disp));
+            lv_draw_sw_rotate(px_map, self->m_rot_buf, w, h,
+                              src_stride, dst_stride, rot, lv_display_get_color_format(disp));
+            px_map = (uint8_t *)self->m_rot_buf;
+
+            /* 旋转区域坐标,并交换宽高 */
+            lv_area_t dst_area = *area;
+            lv_display_rotate_area(disp, &dst_area);
+            area = &dst_area;
+            const int32_t tmp = w;
+            w = h;
+            h = tmp;
+        }
+
+        const uint32_t row_bytes = (uint32_t)w * px;
         for (int32_t row = 0; row < h; row++)
         {
             uint8_t *dst = (uint8_t *)self->m_map +
                            ((uint32_t)(area->y1 + row) * self->m_stride) +
-                           ((uint32_t)area->x1 * 4);
-            memcpy(dst, px_map + (uint32_t)row * src_stride, src_stride);
+                           ((uint32_t)area->x1 * px);
+            memcpy(dst, px_map + (uint32_t)row * row_bytes, row_bytes);
         }
         lv_display_flush_ready(disp);
     });
@@ -318,6 +345,11 @@ void DrmBackend::deinit()
     {
         free(m_draw_buf);
         m_draw_buf = nullptr;
+    }
+    if (m_rot_buf != nullptr)
+    {
+        free(m_rot_buf);
+        m_rot_buf = nullptr;
     }
 }
 
