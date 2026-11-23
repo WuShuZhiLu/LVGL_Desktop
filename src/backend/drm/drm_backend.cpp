@@ -1,0 +1,254 @@
+/**
+ * @file    drm_backend.cpp
+ * @brief   DRM/KMS 显示后端实现
+ * @note    M1 使用 dumb buffer 单缓冲,flush 直接 memcpy 到映射显存;
+ *          RK3588S 后续接入 RGA 与双缓冲 page flip
+ * @version 0.1.0
+ * @date    2026-11-23
+ */
+#include "drm_backend.h"
+#include "core/conf.h"
+
+#include <cmath>
+#include <cstring>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include <drm_fourcc.h>
+#include <xf86drm.h>
+#include <xf86drmMode.h>
+
+namespace ldesk
+{
+
+DrmBackend::DrmBackend() = default;
+
+DrmBackend::~DrmBackend()
+{
+    deinit();
+}
+
+bool DrmBackend::pick_connector(const ConfDisplay &conf)
+{
+    drmModeRes *res = drmModeGetResources(m_fd);
+    if (res == nullptr)
+    {
+        return false;
+    }
+
+    drmModeConnector *chosen = nullptr;
+    for (int idx = 0; idx < res->count_connectors; idx++)
+    {
+        drmModeConnector *conn = drmModeGetConnector(m_fd, res->connectors[idx]);
+        if (conn == nullptr)
+        {
+            continue;
+        }
+
+        /* libdrm 无 name 成员,按 type+id 拼出 "DSI-1" 形式 */
+        char conn_name[32];
+        snprintf(conn_name, sizeof(conn_name), "%s-%u",
+                 drmModeGetConnectorTypeName(conn->connector_type),
+                 conn->connector_type_id);
+
+        bool name_match = conf.connector.empty() ||
+                          strstr(conn_name, conf.connector.c_str()) != nullptr;
+        if (conn->connection == DRM_MODE_CONNECTED && name_match)
+        {
+            chosen = conn;
+            m_conn_id = conn->connector_id;
+            break;
+        }
+        drmModeFreeConnector(conn);
+    }
+
+    bool ret = false;
+    if (chosen != nullptr && chosen->count_modes > 0)
+    {
+        /* 优先用 preferred mode;配置指定了宽高则匹配之 */
+        drmModeModeInfo *mode = &chosen->modes[0];
+        for (int idx = 0; idx < chosen->count_modes; idx++)
+        {
+            drmModeModeInfo *item = &chosen->modes[idx];
+            if (item->type & DRM_MODE_TYPE_PREFERRED)
+            {
+                mode = item;
+            }
+            if (conf.width != 0 && conf.height != 0 &&
+                item->hdisplay == (uint32_t)conf.width &&
+                item->vdisplay == (uint32_t)conf.height)
+            {
+                mode = item;
+                break;
+            }
+        }
+
+        m_width = mode->hdisplay;
+        m_height = mode->vdisplay;
+
+        /* 由 EDID 物理尺寸计算 dpi;invalid 时保持 0(auto 失败) */
+        if (conf.dpi == 0 && chosen->mmWidth > 0 && chosen->mmHeight > 0)
+        {
+            float diag_px = sqrtf((float)m_width * m_width + (float)m_height * m_height);
+            float diag_mm = sqrtf((float)chosen->mmWidth * chosen->mmWidth +
+                                  (float)chosen->mmHeight * chosen->mmHeight);
+            m_dpi = (int)(diag_px / (diag_mm / 25.4f));
+        }
+        else if (conf.dpi != 0)
+        {
+            m_dpi = conf.dpi;
+        }
+
+        /* 借用 encoder 找 CRTC */
+        if (chosen->encoder_id != 0)
+        {
+            drmModeEncoder *enc = drmModeGetEncoder(m_fd, chosen->encoder_id);
+            if (enc != nullptr)
+            {
+                m_crtc_id = enc->crtc_id;
+                drmModeFreeEncoder(enc);
+            }
+        }
+        if (m_crtc_id == 0 && res->count_crtcs > 0)
+        {
+            m_crtc_id = res->crtcs[0];
+        }
+        m_crtc_id = (m_crtc_id != 0);
+    }
+
+    m_rotation = (conf.rotation / 90) % 4 * 90;
+
+    drmModeFreeConnector(chosen);
+    drmModeFreeResources(res);
+    return ret;
+}
+
+bool DrmBackend::init(const ConfDisplay &conf)
+{
+    m_fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
+    if (m_fd < 0)
+    {
+        return false;
+    }
+
+    if (!pick_connector(conf))
+    {
+        return false;
+    }
+
+    /* 创建 dumb buffer */
+    drm_mode_create_dumb create_req = {};
+    create_req.width = m_width;
+    create_req.height = m_height;
+    create_req.bpp = 32;
+    if (drmIoctl(m_fd, DRM_IOCTL_MODE_CREATE_DUMB, &create_req) != 0)
+    {
+        return false;
+    }
+    m_handle = create_req.handle;
+    m_stride = create_req.pitch;
+    m_size = create_req.size;
+
+    drm_mode_map_dumb map_req = {};
+    map_req.handle = m_handle;
+    if (drmIoctl(m_fd, DRM_IOCTL_MODE_MAP_DUMB, &map_req) != 0)
+    {
+        return false;
+    }
+    m_map = mmap(nullptr, m_size, PROT_READ | PROT_WRITE, MAP_SHARED, m_fd, map_req.offset);
+    if (m_map == MAP_FAILED)
+    {
+        m_map = nullptr;
+        return false;
+    }
+
+    uint32_t handles[4] = { m_handle, 0, 0, 0 };
+    uint32_t pitches[4] = { m_stride, 0, 0, 0 };
+    uint32_t offsets[4] = { 0, 0, 0, 0 };
+    if (drmModeAddFB2(m_fd, m_width, m_height, DRM_FORMAT_XRGB8888,
+                      handles, pitches, offsets, &m_fb_id, 0) != 0)
+    {
+        return false;
+    }
+
+    if (drmModeSetCrtc(m_fd, m_crtc_id, m_fb_id, 0, 0,
+                       &m_conn_id, 1, nullptr) != 0)
+    {
+        return false;
+    }
+
+    return true;
+}
+
+lv_display_t *DrmBackend::create_lv_display()
+{
+    if (m_map == nullptr)
+    {
+        return nullptr;
+    }
+
+    /* 绘制缓冲为屏幕 1/4 尺寸,LVGL 分块渲染后拷入显存 */
+    const size_t draw_size = m_width * m_height * 4 / 4;
+    m_draw_buf = malloc(draw_size);
+    m_lv_disp = lv_display_create(m_width, m_height);
+    lv_display_set_flush_cb(m_lv_disp, [](lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
+    {
+        auto *self = static_cast<DrmBackend *>(lv_display_get_user_data(disp));
+        int32_t w = lv_area_get_width(area);
+        int32_t h = lv_area_get_height(area);
+        const uint32_t src_stride = (uint32_t)w * 4;
+        for (int32_t row = 0; row < h; row++)
+        {
+            uint8_t *dst = (uint8_t *)self->m_map +
+                           ((uint32_t)(area->y1 + row) * self->m_stride) +
+                           ((uint32_t)area->x1 * 4);
+            memcpy(dst, px_map + (uint32_t)row * src_stride, src_stride);
+        }
+        lv_display_flush_ready(disp);
+    });
+    lv_display_set_buffers(m_lv_disp, m_draw_buf, nullptr, draw_size,
+                            LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_user_data(m_lv_disp, this);
+
+    switch (m_rotation)
+    {
+    case 90:  lv_display_set_rotation(m_lv_disp, LV_DISPLAY_ROTATION_90);  break;
+    case 180: lv_display_set_rotation(m_lv_disp, LV_DISPLAY_ROTATION_180); break;
+    case 270: lv_display_set_rotation(m_lv_disp, LV_DISPLAY_ROTATION_270); break;
+    default:  break;
+    }
+    return m_lv_disp;
+}
+
+void DrmBackend::deinit()
+{
+    if (m_fd >= 0)
+    {
+        if (m_map != nullptr)
+        {
+            munmap(m_map, m_size);
+            m_map = nullptr;
+        }
+        if (m_fb_id != 0)
+        {
+            drmModeRmFB(m_fd, m_fb_id);
+            m_fb_id = 0;
+        }
+        if (m_handle != 0)
+        {
+            drm_mode_destroy_dumb destroy_req = { .handle = m_handle };
+            drmIoctl(m_fd, DRM_IOCTL_MODE_DESTROY_DUMB, &destroy_req);
+            m_handle = 0;
+        }
+        close(m_fd);
+        m_fd = -1;
+    }
+    if (m_draw_buf != nullptr)
+    {
+        free(m_draw_buf);
+        m_draw_buf = nullptr;
+    }
+}
+
+} /* namespace ldesk */
