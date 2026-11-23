@@ -31,7 +31,7 @@ cmake -B build-aarch64 -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64.cmake -DCMAKE_BUILD_
 cmake --build build-aarch64 -j$(nproc)
 ```
 
-产物:`build-aarch64/ldesk`(aarch64 ELF,约 0.9MB,LVGL/libdrm 静态链接)。
+产物:`build-aarch64/ldesk`(aarch64 ELF,约 2.9MB,全静态链接,运行不依赖板上任何库,也不要求 glibc 版本)。
 
 首次构建会执行:
 
@@ -63,6 +63,7 @@ g++ -std=c++17 -Isrc tests/test_conf.cpp src/core/conf.cpp -o /tmp/test_conf && 
 
 ## 常见问题
 
+- **板上报 `GLIBC_x.xx not found`**:构建与部署机 glibc 版本不一致。ldesk 已全静态链接,正常不会出现;若出现,确认部署的是新构建产物。
 - **`meson not found`**:CMake 配置报错说明 `~/.local/bin` 不在 PATH,`export PATH="$HOME/.local/bin:$PATH"` 后重试。
 - **子模块目录为空**:忘了 `--recursive` 克隆或未执行 `git submodule update --init`。
 - **板上报 backend init failed**:多为 DRM 被其他程序占用(查看 `/dev/dri/card0` 是否被 X/Wayland 持有),或 connector 名称与 `ldesk.conf` 中 `connector` 不一致(用 `modetest -c` 查看实际名称)。

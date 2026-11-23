@@ -89,6 +89,8 @@ target_compile_definitions(ldesk PRIVATE
 target_link_libraries(ldesk PRIVATE lvgl::lvgl Threads::Threads)
 add_dependencies(ldesk libdrm)
 target_link_libraries(ldesk PRIVATE "${LIBDRM_INSTALL_DIR}/lib/libdrm.a")
+# 全静态链接:部署机不要求特定 glibc/libstdc++ 版本
+target_link_options(ldesk PRIVATE -static)
 
 # ---- 单元测试(仅 conf 解析,不依赖图形) ----
 if(LDESK_BUILD_TESTS)
