@@ -6,8 +6,10 @@
  * @date    2026-11-23
  */
 #include "backend/backend.h"
+#include "core/app_mgr.h"
 #include "core/conf.h"
 #include "core/log.h"
+#include "shell/shell.h"
 
 #include <lvgl.h>
 
@@ -28,20 +30,6 @@ static uint32_t tick_ms()
 {
     using namespace std::chrono;
     return (uint32_t)duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
-}
-
-/**
- * @brief  M1 测试画面:渐变背景 + 版本文字,验证渲染通路
- */
-static void make_test_screen(lv_obj_t *scr, int dpi, float scale)
-{
-    lv_obj_set_style_bg_color(scr, lv_color_hex(0x101828), 0);
-
-    lv_obj_t *label = lv_label_create(scr);
-    lv_label_set_text_fmt(label, "ldesk M1\n%d dpi  scale %.2f", dpi, scale);
-    lv_obj_set_style_text_color(label, lv_color_hex(0xffffff), 0);
-    lv_obj_set_style_text_font(label, &lv_font_montserrat_28, 0);
-    lv_obj_center(label);
 }
 
 int main(int argc, char *argv[])
@@ -86,7 +74,19 @@ int main(int argc, char *argv[])
         lv_display_set_dpi(disp, backend.dpi());
     }
 
-    make_test_screen(lv_screen_active(), backend.dpi(), conf.ui.scale);
+    /* Shell + 应用管理器 */
+    AppManager app_mgr;
+    lv_obj_t *content = shell_init(lv_screen_active(), &app_mgr, conf.ui.scale);
+    app_mgr.init(content);
+    const int app_count = app_mgr.scan(conf.apps.dir);
+    if (app_count < 0)
+    {
+        LDESK_LOGW("app dir not found: %s", conf.apps.dir.c_str());
+    }
+    else
+    {
+        LDESK_LOGI("%d apps registered", app_count);
+    }
     LDESK_LOGI("enter main loop");
 
     while (true)

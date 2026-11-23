@@ -29,6 +29,10 @@ add_subdirectory(third_party/lvgl)
 # ---- 依赖: zlog (git submodule, 钉 1.2.20, 静态目标 zlog_s) ----
 add_subdirectory(third_party/zlog/src zlog-build)
 
+# ---- 依赖: cJSON (git submodule, 钉 v1.7.18, manifest 解析) ----
+add_library(cjson STATIC third_party/cjson/cJSON.c)
+target_include_directories(cjson PUBLIC third_party/cjson)
+
 # ---- 依赖: libdrm (git submodule, 钉 libdrm-2.4.134, meson 交叉编译为静态库) ----
 find_program(MESON_EXECUTABLE meson)
 if(NOT MESON_EXECUTABLE)
@@ -78,6 +82,8 @@ add_executable(ldesk
     src/main.cpp
     src/core/conf.cpp
     src/core/log.cpp
+    src/core/app_mgr.cpp
+    src/shell/shell.cpp
     src/backend/drm/drm_backend.cpp
 )
 target_include_directories(ldesk PRIVATE
@@ -92,11 +98,11 @@ target_compile_definitions(ldesk PRIVATE
     LDESK_HAS_DRM=${LDESK_HAS_DRM}
     LDESK_VERSION="${PROJECT_VERSION}"
 )
-target_link_libraries(ldesk PRIVATE lvgl::lvgl zlog_s Threads::Threads)
+target_link_libraries(ldesk PRIVATE lvgl::lvgl zlog_s cjson Threads::Threads)
 add_dependencies(ldesk libdrm)
 target_link_libraries(ldesk PRIVATE "${LIBDRM_INSTALL_DIR}/lib/libdrm.a")
-# 全静态链接:部署机不要求特定 glibc/libstdc++ 版本
-target_link_options(ldesk PRIVATE -static)
+# 导出符号供插件 dlopen 解析;动态链接是插件模型的前提
+target_link_options(ldesk PRIVATE -rdynamic)
 
 # ---- 单元测试(仅 conf 解析,不依赖图形) ----
 if(LDESK_BUILD_TESTS)
@@ -108,3 +114,17 @@ if(LDESK_BUILD_TESTS)
     enable_testing()
     add_test(NAME conf COMMAND test_conf)
 endif()
+
+# ---- 插件应用(MODULE,LVGL 符号由宿主导出) ----
+add_library(hello MODULE apps/hello/hello.c)
+target_include_directories(hello PRIVATE third_party/lvgl)
+target_compile_definitions(hello PRIVATE LV_CONF_PATH=${LV_CONF_PATH})
+set_target_properties(hello PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/apps/hello"
+    OUTPUT_NAME hello
+)
+add_custom_command(TARGET hello POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/apps/hello/manifest.json"
+            "${CMAKE_BINARY_DIR}/apps/hello/manifest.json"
+)

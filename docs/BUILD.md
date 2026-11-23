@@ -32,7 +32,28 @@ cmake -B build-aarch64 -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64.cmake -DCMAKE_BUILD_
 cmake --build build-aarch64 -j$(nproc)
 ```
 
-产物:`build-aarch64/ldesk`(aarch64 ELF,约 2.9MB,全静态链接,运行不依赖板上任何库,也不要求 glibc 版本)。
+产物:
+
+- `build-aarch64/ldesk` —— aarch64 ELF,**动态链接**(插件 dlopen 模型的前提,LVGL/libdrm/zlog/cJSON 静态链入)
+- `build-aarch64/apps/hello/` —— 示例插件应用(`libhello.so` + `manifest.json`)
+
+### 目标机 sysroot(重要)
+
+宿主交叉工具链的 glibc 比较新(其符号版本 `GLIBC_2.33/2.34` 在旧系统板上无法运行)。**使用板机 sysroot 链接**后,产物符号版本与板子一致,且 dlopen 插件可用:
+
+```bash
+# 从板机同步一次(板机需有 gcc/libc6-dev):
+mkdir -p sysroot/lib sysroot/usr/lib sysroot/usr/include
+rsync -aL <板机>:/usr/include/            sysroot/usr/include/
+rsync -aL <板机>:/usr/lib/aarch64-linux-gnu/ sysroot/usr/lib/aarch64-linux-gnu/
+rsync -aL <板机>:/lib/aarch64-linux-gnu/   sysroot/lib/aarch64-linux-gnu/
+
+# 构建时指定:
+cmake -B build-aarch64 -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64.cmake \
+      -DLDESK_SYSROOT=$PWD/sysroot -DCMAKE_BUILD_TYPE=Release
+```
+
+验证:构建后 `aarch64-linux-gnu-readelf --dyn-syms build-aarch64/ldesk | grep -o GLIBC_[0-9.]* | sort -Vu`,最大版本应 ≤ 板机 glibc 版本。
 
 首次构建会执行:
 
@@ -44,8 +65,10 @@ cmake --build build-aarch64 -j$(nproc)
 
 ```bash
 scp build-aarch64/ldesk <板子>:/usr/local/bin/
+ssh <板子> mkdir -p /etc/ldesk /opt/ldesk/apps
 scp conf/ldesk.conf <板子>:/etc/ldesk/ldesk.conf
 scp conf/zlog.conf <板子>:/etc/ldesk/zlog.conf
+scp -r build-aarch64/apps/hello <板子>:/opt/ldesk/apps/
 ```
 
 板上运行前确认 DRM 未被占用(停止 X/console 桌面):
