@@ -1,0 +1,62 @@
+/**
+ * @file    libinput_backend.h
+ * @brief   Optional libinput input backend (loaded dynamically)
+ * @note    The build does not require libinput headers at link time; the
+ *          runtime tries libinput.so.10 and falls back to evdev when absent.
+ */
+#ifndef LDESK_INPUT_LIBINPUT_BACKEND_H
+#define LDESK_INPUT_LIBINPUT_BACKEND_H
+
+#include <ldesk/input/input_backend.h>
+
+#include <cstdint>
+#include <string>
+
+struct libinput;
+
+namespace ldesk
+{
+
+struct LibinputApi;
+
+class LibinputInputBackend final : public IInputBackend
+{
+public:
+    LibinputInputBackend() = default;
+    ~LibinputInputBackend() override;
+
+    bool init(const ConfInput &conf, int screen_w, int screen_h) override;
+    int poll(InputEvent *events, int max, int timeout_ms) override;
+    void deinit() override;
+    bool has_mouse() const override { return m_has_mouse; }
+    bool has_keyboard() const override { return m_has_keyboard; }
+
+private:
+    bool load_api();
+    bool add_device(const std::string &path);
+    void scan_auto_devices();
+    void handle_event(void *event, InputEvent *events, int max, int &count);
+
+    LibinputApi *m_api = nullptr;
+    libinput *m_context = nullptr;
+    int m_screen_w = 0;
+    int m_screen_h = 0;
+    int m_x = 0;
+    int m_y = 0;
+    /* libinput only permits coordinate queries on TOUCH_DOWN/TOUCH_MOTION.
+       Keep the last position per seat slot for TOUCH_UP/TOUCH_CANCEL. */
+    static constexpr int kTouchSlots = 32;
+    bool m_touch_valid[kTouchSlots] = {};
+    int32_t m_touch_x[kTouchSlots] = {};
+    int32_t m_touch_y[kTouchSlots] = {};
+    bool m_swap_xy = false;
+    bool m_invert_x = false;
+    bool m_invert_y = false;
+    bool m_has_mouse = false;
+    bool m_has_keyboard = false;
+    bool m_has_touch = false;
+};
+
+} /* namespace ldesk */
+
+#endif

@@ -1,0 +1,97 @@
+/**
+ * @file    input_router.h
+ * @brief   输入路由:evdev → 事件队列 → LVGL indev
+ * @note    事件先归一化到屏幕物理坐标,LVGL 按 display rotation 自动变换;
+ *          M4 可直接从同一队列转发给前台 app-host。
+ * @version 0.3.0
+ * @date    2026-11-25
+ */
+#ifndef LDESK_INPUT_INPUT_ROUTER_H
+#define LDESK_INPUT_INPUT_ROUTER_H
+
+#include <ldesk/input/input_backend.h>
+
+#include <lvgl.h>
+
+#include <deque>
+#include <functional>
+#include <memory>
+#include <utility>
+
+namespace ldesk
+{
+
+/**
+ * @brief 输入路由器
+ */
+class InputRouter
+{
+public:
+    /**
+     * @brief  初始化输入后端与 LVGL indev
+     */
+    bool init(const ConfInput &conf, int screen_w, int screen_h);
+
+    /**
+     * @brief  暂停输入后端,保留 LVGL indev/group
+     * @note   app-host 启动时需要让出设备,但不能在 LVGL 事件回调里删除
+     *         正在处理事件的 indev;应用退出后调用 resume() 恢复。
+     */
+    void suspend();
+
+    /**
+     * @brief  恢复输入后端;indev/group 已在 init() 中创建
+     */
+    bool resume(const ConfInput &conf, int screen_w, int screen_h);
+
+    /**
+     * @brief  采集事件并入队;timeout_ms 同时充当主循环的休眠时间
+     */
+    void poll(int timeout_ms);
+
+    /**
+     * @brief  释放设备与 indev(Shell 退出时调用)
+     */
+    void deinit();
+
+    bool has_mouse() const;
+    bool has_keyboard() const;
+
+    /**
+     * @brief  设置转发给前台应用的事件回调
+     * @note    回调收到的仍是屏幕物理坐标,由调用方做旋转/内容区变换
+     */
+    void set_app_sink(std::function<void(const InputEvent &)> sink)
+    {
+        m_app_sink = std::move(sink);
+    }
+
+private:
+    static void pointer_read_cb(lv_indev_t *indev, lv_indev_data_t *data);
+    static void keypad_read_cb(lv_indev_t *indev, lv_indev_data_t *data);
+
+    bool read_pointer(lv_indev_data_t *data);
+    bool read_keypad(lv_indev_data_t *data);
+
+    std::unique_ptr<IInputBackend> m_backend;
+    std::deque<InputEvent> m_pointer_queue;
+    std::deque<InputEvent> m_key_queue;
+
+    lv_indev_t *m_pointer = nullptr;
+    lv_indev_t *m_keypad = nullptr;
+    lv_group_t *m_group = nullptr;
+
+    int32_t m_last_x = 0;
+    int32_t m_last_y = 0;
+    lv_indev_state_t m_pointer_state = LV_INDEV_STATE_RELEASED;
+
+    uint32_t m_last_key = 0;
+    lv_indev_state_t m_key_state = LV_INDEV_STATE_RELEASED;
+
+    std::function<void(const InputEvent &)> m_app_sink;
+    int m_debug_count = 0;
+};
+
+} /* namespace ldesk */
+
+#endif /* LDESK_INPUT_INPUT_ROUTER_H */

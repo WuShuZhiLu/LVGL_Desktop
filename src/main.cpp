@@ -1,25 +1,31 @@
 /**
  * @file    main.cpp
- * @brief   ldesk 入口:加载配置 → 初始化后端 → 起主循环
- * @note    M1 阶段渲染一个测试画面用于验证分辨率/旋转/缩放配置
- * @version 0.1.0
- * @date    2026-11-23
+ * @brief   ldesk 入口:加载配置 → 初始化后端 → Shell/应用 → 主循环
+ * @note    M3 仍为单进程模型;M4 接入 ldesk-app-host
+ * @version 0.2.0
+ * @date    2026-11-25
  */
-#include "backend/backend.h"
-#include "core/app_mgr.h"
-#include "core/conf.h"
-#include "core/log.h"
-#include "shell/shell.h"
+#include <ldesk/app/app_manager.h>
+#include <ldesk_build_info.h>
+#include <ldesk/backlight.h>
+#include <ldesk/core/conf.h>
+#include <ldesk/core/crash.h>
+#include <ldesk/core/log.h>
+#include <ldesk/display/display_backend.h>
+#include <ldesk/input/input_router.h>
+#include <ldesk/shell/shell.h>
+#include <ldesk/settings.h>
+#include <ldesk/i18n.h>
+#include <ldesk/theme.h>
 
 #include <lvgl.h>
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
 #include <unistd.h>
-
-#if LDESK_HAS_DRM
-#include "drm/drm_backend.h"
-#endif
 
 using namespace ldesk;
 
@@ -38,23 +44,61 @@ int main(int argc, char *argv[])
     {
         fprintf(stderr, "ldesk: zlog conf not found, fallback to stderr\n");
     }
+    ldesk_install_crash_handlers("ldesk");
 
-    const char *conf_path = (argc > 1) ? argv[1] : "/etc/ldesk/ldesk.conf";
+    printf("============================================================\n");
+    printf("\tLVGL Desktop Version: %s\n", LDESK_VERSION);
+    printf("\tBuilt info: %s \n\t\tauthor %s@%s\n\t\tbranch %s\n\t\tcommit %s (%s)\n",
+           LDESK_BUILD_DATE, LDESK_BUILD_USER, LDESK_BUILD_HOST,
+           LDESK_GIT_BRANCH, LDESK_GIT_COMMIT, LDESK_GIT_DIRTY);
+    printf("============================================================\n");
+
+    const char *conf_path = "/etc/ldesk/ldesk.ini";
+    bool have_conf_path = false;
+    for (int idx = 1; idx < argc; idx++)
+    {
+        const char *arg = argv[idx];
+        if (strcmp(arg, "--version") == 0)
+        {
+            printf("============================================================\n");
+            printf("LVGL Desktop Version: %s\n", LDESK_VERSION);
+            printf("Built info: %s by %s@%s, branch %s, commit %s (%s)\n",
+                   LDESK_BUILD_DATE, LDESK_BUILD_USER, LDESK_BUILD_HOST,
+                   LDESK_GIT_BRANCH, LDESK_GIT_COMMIT, LDESK_GIT_DIRTY);
+            printf("============================================================\n");
+            return 0;
+        }
+        if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0)
+        {
+            printf("usage: ldesk [config.ini] [--version]\n");
+            return 0;
+        }
+        if (arg[0] == '-')
+        {
+            fprintf(stderr, "ldesk: unknown option '%s'\n", arg);
+            return 1;
+        }
+        if (have_conf_path)
+        {
+            fprintf(stderr, "ldesk: too many arguments\n");
+            return 1;
+        }
+        conf_path = arg;
+        have_conf_path = true;
+    }
     Conf conf;
     if (conf_load(conf_path, conf) != 0)
     {
-        LDESK_LOGW("cannot load %s, using defaults", conf_path);
+        LDESK_LOGE("invalid config: %s", conf_path);
+        log_deinit();
+        return 1;
     }
 
-#if LDESK_HAS_DRM
-    DrmBackend backend;
-#else
-#error "no display backend enabled"
-#endif
-
-    if (!backend.init(conf.display))
+    std::unique_ptr<IDisplayBackend> backend = create_display_backend(conf.display);
+    if (backend == nullptr)
     {
-        LDESK_LOGE("backend init failed");
+        LDESK_LOGE("no display backend available (conf.display.backend=%s)",
+                   conf.display.backend.c_str());
         log_deinit();
         return 1;
     }
@@ -62,23 +106,38 @@ int main(int argc, char *argv[])
     lv_init();
     lv_tick_set_cb(tick_ms);
 
-    lv_display_t *disp = backend.create_lv_display();
+    lv_display_t *disp = backend->create_display();
     if (disp == nullptr)
     {
         LDESK_LOGE("create lv display failed");
         log_deinit();
         return 1;
     }
-    if (backend.dpi() > 0)
+    if (backend->dpi() > 0)
     {
-        lv_display_set_dpi(disp, backend.dpi());
+        lv_display_set_dpi(disp, backend->dpi());
+    }
+
+    /* 集中输入:在 Shell UI 创建前初始化,以便控件加入默认 focus group */
+    InputRouter input;
+    if (!input.init(conf.input, backend->width(), backend->height()))
+    {
+        LDESK_LOGW("input init failed, continuing without input");
+    }
+    setenv("LDESK_HAS_MOUSE", input.has_mouse() ? "1" : "0", 1);
+    setenv("LDESK_HAS_KEYBOARD", input.has_keyboard() ? "1" : "0", 1);
+    {
+        char diagonal[32];
+        snprintf(diagonal, sizeof(diagonal), "%.2f", conf.display.diagonal_in);
+        setenv("LDESK_DISPLAY_DIAGONAL_IN", diagonal, 1);
     }
 
     /* Shell + 应用管理器 */
-    AppManager app_mgr;
-    lv_obj_t *content = shell_init(lv_screen_active(), &app_mgr, conf.ui.scale);
-    app_mgr.init(content);
-    const int app_count = app_mgr.scan(conf.apps.dir);
+    AppManager app_manager;
+    app_manager.set_runtime(conf.apps.runtime);
+    app_manager.process_runtime().set_context(
+        backend.get(), &input, &conf.display, &conf.input);
+    const int app_count = app_manager.scan(conf.apps.dir);
     if (app_count < 0)
     {
         LDESK_LOGW("app dir not found: %s", conf.apps.dir.c_str());
@@ -87,15 +146,45 @@ int main(int argc, char *argv[])
     {
         LDESK_LOGI("%d apps registered", app_count);
     }
+    /* 运行时设置优先于静态配置:主题 / 语言 / 壁纸 */
+    ldesk_settings_init(nullptr);
+    if (ldesk_settings_get("theme.mode", "")[0] == '\0')
+    {
+        ldesk_settings_set("theme.mode", conf.ui.theme.empty() ? "dark" : conf.ui.theme.c_str());
+    }
+    ldesk_i18n_init(nullptr, ldesk_settings_get("i18n.locale", "zh_CN"));
+    ldesk_theme_load(nullptr);
+
+    /* 能力通过环境传给 app-host/inprocess 应用;不把硬件路径写死在 UI 里 */
+    setenv("LDESK_BACKLIGHT_DEVICE", conf.backlight.device.c_str(), 1);
+    setenv("LDESK_NETWORK_BACKEND", conf.network.backend.c_str(), 1);
+    setenv("LDESK_WALLPAPER_DIR", conf.ui.wallpaper_dir.c_str(), 1);
+    setenv("LDESK_CJK_FONT", "/opt/ldesk/fonts/NotoSansSC-Regular.ttf", 0);
+    if (ldesk_backlight_apply_saved() != LDESK_OK &&
+        strcmp(conf.backlight.device.c_str(), "none") != 0)
+    {
+        LDESK_LOGW("cannot apply saved brightness to %s",
+                   conf.backlight.device.c_str());
+    }
+
+    std::string wallpaper = conf.ui.wallpaper;
+    const char *saved_wallpaper = ldesk_settings_get("ui.wallpaper", "");
+    if (saved_wallpaper[0] != '\0') wallpaper = saved_wallpaper;
+
+    lv_obj_t *content = shell_init(lv_screen_active(), &app_manager,
+                                   conf.ui.scale, wallpaper);
+    app_manager.init(content);
     LDESK_LOGI("enter main loop");
 
     while (true)
     {
-        uint32_t wait_ms = lv_timer_handler();
-        usleep((wait_ms > 0 ? wait_ms : 5) * 1000);
+        /* poll 在有输入时立即返回,无输入时按 LVGL 的等待时间休眠 */
+        const uint32_t wait_ms = lv_timer_handler();
+        input.poll(wait_ms > 0 ? (int)wait_ms : 5);
     }
 
-    backend.deinit();
+    input.deinit();
+    backend->deinit();
     log_deinit();
     return 0;
 }
