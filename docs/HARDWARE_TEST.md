@@ -62,6 +62,8 @@ enter main loop
 | 切主题/语言/壁纸 | 立即预览,退出设置后桌面生效并保留 |
 | 杀 app-host | Shell 存活,日志显示重启 1/3 |
 | 分辨率 | 逻辑 800x480,物理 480x800 已旋转,不是只显示一角 |
+| 流畅度 | `LDESK_DRM_STATS=1` 时约 2 秒输出一次 `drm: stats`；`flip=1` 表示 page flip 生效 |
+| 帧率回退 | 若日志出现 `page flip did not switch` 或 `page flip was not confirmed`，`flip` 会变成 0，此时走 SetCrtc 回退 |
 
 ## 5. Settings 专项
 
