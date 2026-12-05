@@ -11,12 +11,15 @@
 #include <ldesk/theme.h>
 #include <ldesk/ui/font.h>
 #include <ldesk/image.h>
+#include <ldesk/ui/image_view.h>
 
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <deque>
+#include <map>
+
 
 namespace ldesk
 {
@@ -68,6 +71,12 @@ struct ShellCtx
 
 ShellCtx g_shell;
 
+std::map<std::string, const lv_image_dsc_t *> &app_icon_cache()
+{
+    static std::map<std::string, const lv_image_dsc_t *> cache;
+    return cache;
+}
+
 /**
  * @brief  LVGL 图像路径需要长期存活,这里保存本次会话中用到的路径
  */
@@ -114,6 +123,53 @@ const char *app_label(const AppInfo &app)
 }
 
 /**
+ * @brief 预制图标档位(降序),与 scripts/gen_app_icons.py 的输出保持一致
+ */
+constexpr int kIconSizes[] = {256, 192, 160, 128, 96, 80, 64, 48};
+
+/**
+ * @brief 取应用图标在 size 尺寸下的图像描述符并缓存
+ * @note  icon 为图标目录,内含各档位 <边长>.png;选用不小于 size 的最小档位,
+ *        整档直接解码,否则从该档缩放
+ * @return 成功返回缓存的描述符;图标无法解码时返回 nullptr
+ */
+const lv_image_dsc_t *app_icon_image(const AppInfo &app, int size)
+{
+    const std::string key = app.dir + "/" + app.icon + "@" + std::to_string(size);
+    auto &cache = app_icon_cache();
+    auto found = cache.find(key);
+    if (found != cache.end())
+    {
+        return found->second;
+    }
+    const std::string base = app.dir + "/" + app.icon;
+    int bucket = kIconSizes[sizeof(kIconSizes) / sizeof(kIconSizes[0]) - 1];
+    for (int candidate : kIconSizes)
+    {
+        if (candidate >= size)
+        {
+            bucket = candidate;
+            break;
+        }
+    }
+    const std::string path = base + "/" + std::to_string(bucket) + ".png";
+    ldesk_raw_image_t raw = {};
+    /* 档位比图块大时面积平均缩小,比图块小时(图块超过最大档)双线性放大 */
+    const ldesk_status_t status = bucket == size
+        ? ldesk_image_decode(path.c_str(), &raw)
+        : bucket > size ? ldesk_image_scale(path.c_str(), size, size, &raw)
+                        : ldesk_image_cover(path.c_str(), size, size, &raw);
+    if (status != LDESK_OK)
+    {
+        LDESK_LOGW("app icon decode failed: %s", path.c_str());
+        return nullptr;
+    }
+    const lv_image_dsc_t *dsc = ui::image_view(&raw);
+    cache[key] = dsc;
+    return dsc;
+}
+
+/**
  * @brief 创建应用图标:直接显示包内 PNG + 可选下方文字,不额外套纯色框
  * @param show_label  false for dock icons (icons only)
  */
@@ -136,12 +192,15 @@ lv_obj_t *make_app_icon(lv_obj_t *parent, const AppInfo &app, bool show_label = 
     bool shown = false;
     if (!app.icon.empty() && !app.dir.empty())
     {
-        const std::string path = "S:" + app.dir + "/" + app.icon;
         lv_obj_t *img = lv_image_create(btn);
-        lv_image_set_src(img, path.c_str());
         lv_obj_set_size(img, tile, tile);
-        lv_image_set_align(img, LV_IMAGE_ALIGN_STRETCH);
-        shown = true;
+        /* 预制多档图标按图块尺寸选档后缓存:避免 LVGL 每帧重解码与最近邻缩放 */
+        const lv_image_dsc_t *dsc = app_icon_image(app, tile);
+        if (dsc != nullptr)
+        {
+            lv_image_set_src(img, dsc);
+            shown = true;
+        }
     }
     if (!shown)
     {

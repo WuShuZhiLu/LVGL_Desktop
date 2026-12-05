@@ -313,6 +313,77 @@ extern "C" ldesk_status_t ldesk_image_cover(const char *path, int width,
     }
 }
 
+extern "C" ldesk_status_t ldesk_image_scale(const char *path, int width,
+                                            int height, ldesk_raw_image_t *out)
+{
+    if (path == nullptr || out == nullptr || width <= 0 || height <= 0)
+    {
+        return LDESK_ERR_ARGUMENT;
+    }
+    ldesk_raw_image_t src = {};
+    const ldesk_status_t decoded = ldesk_image_decode(path, &src);
+    if (decoded != LDESK_OK || src.w <= 0 || src.h <= 0 || src.data == nullptr)
+    {
+        return decoded != LDESK_OK ? decoded : LDESK_ERR_DECODE;
+    }
+    const double ratio = std::min((double)width / src.w, (double)height / src.h);
+    const int dw = (int)(src.w * ratio + 0.5);
+    const int dh = (int)(src.h * ratio + 0.5);
+    try
+    {
+        /* 目标像素覆盖源图 [x*sw/dw,(x+1)*sw/dw),对覆盖区域做 alpha 加权平均 */
+        std::vector<uint8_t> pixels((size_t)dw * dh * 4, 0);
+        const double sx = (double)src.w / dw;
+        const double sy = (double)src.h / dh;
+        for (int y = 0; y < dh; y++)
+        {
+            const double ty0 = y * sy;
+            const double ty1 = (y + 1) * sy;
+            int y0 = (int)ty0;
+            int y1 = (int)ty1;
+            if (y1 >= src.h) y1 = src.h - 1;
+            for (int x = 0; x < dw; x++)
+            {
+                const double tx0 = x * sx;
+                const double tx1 = (x + 1) * sx;
+                int x0 = (int)tx0;
+                int x1 = (int)tx1;
+                if (x1 >= src.w) x1 = src.w - 1;
+                double sum[4] = {0.0, 0.0, 0.0, 0.0};
+                double total = 0.0;
+                for (int iy = y0; iy <= y1; iy++)
+                {
+                    const double wy = (iy + 1 < ty1 ? iy + 1 : ty1) - (iy > ty0 ? iy : ty0);
+                    for (int ix = x0; ix <= x1; ix++)
+                    {
+                        const double wx = (ix + 1 < tx1 ? ix + 1 : tx1) - (ix > tx0 ? ix : tx0);
+                        const double weight = wx * wy;
+                        const uint8_t *p = src.data + ((size_t)iy * src.w + ix) * 4;
+                        for (int c = 0; c < 4; c++)
+                        {
+                            sum[c] += p[c] * weight;
+                        }
+                        total += weight;
+                    }
+                }
+                uint8_t *dst = pixels.data() + ((size_t)y * dw + x) * 4;
+                const double alpha = sum[3] / total;
+                for (int c = 0; c < 3; c++)
+                {
+                    /* 颜色按 alpha 加权,透明像素的颜色不参与 */
+                    dst[c] = sum[3] > 0.0 ? (uint8_t)(sum[c] * 255.0 / sum[3] + 0.5) : 0;
+                }
+                dst[3] = (uint8_t)(alpha + 0.5);
+            }
+        }
+        return publish(dw, dh, std::move(pixels), out);
+    }
+    catch (const std::bad_alloc &)
+    {
+        return LDESK_ERR_NOMEM;
+    }
+}
+
 extern "C" ldesk_status_t ldesk_image_decode(const char *path,
                                              ldesk_raw_image_t *out)
 {
