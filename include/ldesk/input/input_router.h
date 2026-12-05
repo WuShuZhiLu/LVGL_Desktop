@@ -13,9 +13,14 @@
 
 #include <lvgl.h>
 
+#include <atomic>
+#include <condition_variable>
 #include <deque>
+#include <vector>
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <utility>
 
 namespace ldesk
@@ -30,7 +35,7 @@ public:
     /**
      * @brief  初始化输入后端与 LVGL indev
      */
-    bool init(const ConfInput &conf, int screen_w, int screen_h);
+    bool init(const ConfInput &conf, int phys_w, int phys_h, int rotation);
 
     /**
      * @brief  暂停输入后端,保留 LVGL indev/group
@@ -42,10 +47,11 @@ public:
     /**
      * @brief  恢复输入后端;indev/group 已在 init() 中创建
      */
-    bool resume(const ConfInput &conf, int screen_w, int screen_h);
+    bool resume(const ConfInput &conf, int phys_w, int phys_h, int rotation);
 
     /**
-     * @brief  采集事件并入队;timeout_ms 同时充当主循环的休眠时间
+     * @brief  取走采集线程收到的事件并处理;timeout_ms 同时充当主循环的休眠时间
+     * @note   设备采集在独立线程进行,UI 线程渲染再慢也不会让事件积压
      */
     void poll(int timeout_ms);
 
@@ -73,11 +79,25 @@ private:
     bool read_pointer(lv_indev_data_t *data);
     bool read_keypad(lv_indev_data_t *data);
 
+    void start_capture();
+    void stop_capture();
+    void capture_loop();
+    void dispatch(const InputEvent &event);
+
     std::unique_ptr<IInputBackend> m_backend;
     std::deque<InputEvent> m_pointer_queue;
     std::deque<InputEvent> m_key_queue;
 
+    std::vector<InputEvent> m_capture;         ///< 采集线程待交付的事件
+    std::mutex m_capture_mutex;
+    std::condition_variable m_capture_wake;    ///< 新事件到达时唤醒 UI 线程
+    std::thread m_capture_thread;
+    std::atomic<bool> m_capture_run{false};
+
     lv_indev_t *m_pointer = nullptr;
+    lv_obj_t *m_cursor = nullptr;              ///< 鼠标光标,无鼠标设备时隐藏
+    bool m_cursor_shown = false;
+    void sync_cursor();
     lv_indev_t *m_keypad = nullptr;
     lv_group_t *m_group = nullptr;
 

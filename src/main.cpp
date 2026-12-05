@@ -120,7 +120,8 @@ int main(int argc, char *argv[])
 
     /* 集中输入:在 Shell UI 创建前初始化,以便控件加入默认 focus group */
     InputRouter input;
-    if (!input.init(conf.input, backend->width(), backend->height()))
+    if (!input.init(conf.input, backend->width(), backend->height(),
+               conf.display.rotation))
     {
         LDESK_LOGW("input init failed, continuing without input");
     }

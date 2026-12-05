@@ -10,16 +10,17 @@
 #include <ldesk/input/key_map.h>
 #include <ldesk/core/log.h>
 
-#include <poll.h>
+#include <chrono>
 
 #include <cstring>
 
 namespace ldesk
 {
 
-bool InputRouter::init(const ConfInput &conf, int screen_w, int screen_h)
+bool InputRouter::init(const ConfInput &conf, int screen_w, int screen_h,
+                       int rotation)
 {
-    if (!resume(conf, screen_w, screen_h))
+    if (!resume(conf, screen_w, screen_h, rotation))
     {
         return false;
     }
@@ -30,6 +31,38 @@ bool InputRouter::init(const ConfInput &conf, int screen_w, int screen_h)
         lv_indev_set_type(m_pointer, LV_INDEV_TYPE_POINTER);
         lv_indev_set_read_cb(m_pointer, pointer_read_cb);
         lv_indev_set_user_data(m_pointer, this);
+
+        /* 箭头光标:# 描边 o 填充 . 透明,挂在顶层图层,有鼠标设备才显示 */
+        static const char *kShape[] = {
+            "#..........", "##.........", "#o#........", "#oo#.......", "#ooo#......",
+            "#oooo#.....", "#ooooo#....", "#oooooo#...", "#ooooooo#..", "#oooo####..",
+            "#oo#oo#....", "#o#.#oo#...", "##..#oo#...", "#....#oo#..",
+            ".....#oo#..", "......##...",
+        };
+        constexpr int kW = 11, kH = 16;
+        auto *pixels = new uint32_t[kW * kH];
+        for (int y = 0; y < kH; y++)
+        {
+            for (int x = 0; x < kW; x++)
+            {
+                const char c = kShape[y][x];
+                pixels[y * kW + x] = c == '#' ? 0xff000000U
+                                    : c == 'o' ? 0xffffffffU : 0x00000000U;
+            }
+        }
+        auto *dsc = new lv_image_dsc_t{};
+        dsc->header.magic = LV_IMAGE_HEADER_MAGIC;
+        dsc->header.cf = LV_COLOR_FORMAT_ARGB8888;
+        dsc->header.w = kW;
+        dsc->header.h = kH;
+        dsc->header.stride = kW * 4;
+        dsc->data_size = sizeof(uint32_t) * kW * kH;
+        dsc->data = reinterpret_cast<const uint8_t *>(pixels);
+        m_cursor = lv_image_create(lv_layer_top());
+        lv_image_set_src(m_cursor, dsc);
+        lv_indev_set_cursor(m_pointer, m_cursor);
+        lv_obj_add_flag(m_cursor, LV_OBJ_FLAG_HIDDEN);
+        sync_cursor();
     }
 
     if (m_keypad == nullptr)
@@ -51,12 +84,17 @@ bool InputRouter::init(const ConfInput &conf, int screen_w, int screen_h)
     return true;
 }
 
-bool InputRouter::resume(const ConfInput &conf, int screen_w, int screen_h)
+bool InputRouter::resume(const ConfInput &conf, int screen_w, int screen_h,
+                          int rotation)
 {
     if (m_backend != nullptr) return true;
 
     auto libinput = std::make_unique<LibinputInputBackend>();
-    if (!libinput->init(conf, screen_w, screen_h))
+    /* 显示后端给出的是物理分辨率,鼠标在逻辑屏幕上移动 */
+    const bool rotated = rotation == 90 || rotation == 270;
+    const int logical_w = rotated ? screen_h : screen_w;
+    const int logical_h = rotated ? screen_w : screen_h;
+    if (!libinput->init(conf, logical_w, logical_h, rotation))
     {
         LDESK_LOGE("input: libinput backend unavailable (no devices or library)");
         return false;
@@ -64,7 +102,45 @@ bool InputRouter::resume(const ConfInput &conf, int screen_w, int screen_h)
     m_backend = std::move(libinput);
     m_pointer_state = LV_INDEV_STATE_RELEASED;
     m_key_state = LV_INDEV_STATE_RELEASED;
+    start_capture();
     return true;
+}
+
+/**
+ * @brief 启动设备采集线程
+ */
+void InputRouter::start_capture()
+{
+    if (m_capture_run.load()) return;
+    m_capture_run = true;
+    m_capture_thread = std::thread([this]() { capture_loop(); });
+}
+
+void InputRouter::stop_capture()
+{
+    if (!m_capture_run.exchange(false)) return;
+    m_capture_wake.notify_all();
+    if (m_capture_thread.joinable()) m_capture_thread.join();
+}
+
+/**
+ * @brief 采集线程主体:持续读取后端,事件暂存后交由 UI 线程处理
+ */
+void InputRouter::capture_loop()
+{
+    InputEvent events[64];
+    while (m_capture_run.load())
+    {
+        IInputBackend *backend = m_backend.get();
+        if (backend == nullptr) break;
+        const int count = backend->poll(events, 64, 20);
+        if (count <= 0) continue;
+        {
+            const std::lock_guard<std::mutex> lock(m_capture_mutex);
+            for (int idx = 0; idx < count; idx++) m_capture.push_back(events[idx]);
+        }
+        m_capture_wake.notify_one();
+    }
 }
 
 void InputRouter::suspend()
@@ -72,7 +148,12 @@ void InputRouter::suspend()
     /* Keep the LVGL indev/group alive: application launch runs inside an
        LVGL event callback, and lv_indev_read() still uses the indev after the
        callback returns. Deleting it here is a use-after-free. */
+    stop_capture();
     m_backend.reset();
+    {
+        const std::lock_guard<std::mutex> lock(m_capture_mutex);
+        m_capture.clear();
+    }
     m_pointer_queue.clear();
     m_key_queue.clear();
     m_pointer_state = LV_INDEV_STATE_RELEASED;
@@ -90,36 +171,83 @@ bool InputRouter::has_keyboard() const
     return m_backend != nullptr && m_backend->has_keyboard();
 }
 
+void InputRouter::sync_cursor()
+{
+    const bool show = has_mouse();
+    if (m_cursor == nullptr || show == m_cursor_shown) return;
+    m_cursor_shown = show;
+    if (show)
+    {
+        lv_obj_move_foreground(m_cursor);
+        lv_obj_clear_flag(m_cursor, LV_OBJ_FLAG_HIDDEN);
+    }
+    else
+    {
+        lv_obj_add_flag(m_cursor, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
 void InputRouter::poll(int timeout_ms)
 {
-    if (m_backend == nullptr)
+    sync_cursor();
+    std::vector<InputEvent> events;
     {
-        if (timeout_ms > 0)
+        /* UI 线程空闲时休眠到超时或有新事件到达 */
+        std::unique_lock<std::mutex> lock(m_capture_mutex);
+        if (m_capture.empty() && timeout_ms > 0 && m_backend != nullptr)
         {
-            ::poll(nullptr, 0, timeout_ms);
+            m_capture_wake.wait_for(lock, std::chrono::milliseconds(timeout_ms));
         }
-        return;
+        events.swap(m_capture);
     }
-
-    InputEvent events[64];
-    const int count = m_backend->poll(events, 64, timeout_ms);
-    for (int idx = 0; idx < count; idx++)
+    for (const InputEvent &event : events)
     {
-        if (m_debug_count < 20)
+        dispatch(event);
+    }
+}
+
+/**
+ * @brief 处理一条输入事件:记录调试日志、转发给前台应用、按类型入队
+ */
+void InputRouter::dispatch(const InputEvent &event)
+{
+    if (m_debug_count < 20)
+    {
+        m_debug_count++;
+        LDESK_LOGI("input raw: kind=%u code=%u x=%d y=%d pressed=%d",
+                   (unsigned)event.kind, (unsigned)event.code,
+                   event.x, event.y, (int)event.pressed);
+    }
+    if (m_app_sink)
+    {
+        m_app_sink(event);
+    }
+    InputEvent routed = event;
+    if (event.kind == InputKind::PointerMotion)
+    {
+        /* 鼠标按逻辑屏幕坐标累计,而 LVGL 读到坐标后会按 display rotation
+         * 再变换一次;这里先逆变换回物理坐标,与触摸事件保持同一坐标系 */
+        lv_display_t *disp = m_pointer != nullptr
+            ? lv_indev_get_display(m_pointer) : nullptr;
+        if (disp != nullptr)
         {
-            m_debug_count++;
-            LDESK_LOGI("input raw: kind=%u code=%u x=%d y=%d pressed=%d",
-                       (unsigned)events[idx].kind, (unsigned)events[idx].code,
-                       events[idx].x, events[idx].y, (int)events[idx].pressed);
+            const int32_t w = (int32_t)lv_display_get_horizontal_resolution(disp);
+            const int32_t h = (int32_t)lv_display_get_vertical_resolution(disp);
+            const int32_t x = event.x;
+            const int32_t y = event.y;
+            switch (lv_display_get_rotation(disp))
+            {
+            case LV_DISPLAY_ROTATION_90:  routed.x = y; routed.y = h - 1 - x; break;
+            case LV_DISPLAY_ROTATION_180: routed.x = w - 1 - x; routed.y = h - 1 - y; break;
+            case LV_DISPLAY_ROTATION_270: routed.x = h - 1 - y; routed.y = x; break;
+            default: break;
+            }
         }
-        if (m_app_sink)
-        {
-            m_app_sink(events[idx]);
-        }
-        switch (events[idx].kind)
-        {
+    }
+    switch (routed.kind)
+    {
         case InputKind::Key:
-            m_key_queue.push_back(events[idx]);
+            m_key_queue.push_back(routed);
             break;
         case InputKind::PointerAxis:
             /* pointer indev 无法表达滚轮;Encoder indev 留待 M4 */
@@ -127,9 +255,8 @@ void InputRouter::poll(int timeout_ms)
         case InputKind::Focus:
             break;
         default:
-            m_pointer_queue.push_back(events[idx]);
+            m_pointer_queue.push_back(routed);
             break;
-        }
     }
 }
 

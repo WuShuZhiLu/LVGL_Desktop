@@ -27,11 +27,13 @@ public:
     /**
      * @brief  初始化设备
      * @param  conf        输入配置
-     * @param  screen_w    屏幕物理宽度(像素)
-     * @param  screen_h    屏幕物理高度(像素)
+     * @param  screen_w    逻辑屏幕宽度(像素,用户视角)
+     * @param  screen_h    逻辑屏幕高度(像素,用户视角)
+     * @param  rotation    用户视角顺时针角度:0/90/180/270
      * @return true 成功;没有任何可用设备也可返回 true(静默)
      */
-    virtual bool init(const ConfInput &conf, int screen_w, int screen_h) = 0;
+    virtual bool init(const ConfInput &conf, int screen_w, int screen_h,
+                      int rotation) = 0;
 
     /**
      * @brief  采集事件

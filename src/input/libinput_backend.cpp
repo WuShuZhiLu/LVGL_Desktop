@@ -192,8 +192,17 @@ bool LibinputInputBackend::load_api()
 
 bool LibinputInputBackend::add_device(const std::string &path)
 {
+    for (const auto &item : m_added)
+    {
+        if (item.second == path) return false;
+    }
     libinput_device *device = m_api->path_add_device(m_context, path.c_str());
     if (device == nullptr) return false;
+    if (m_api->device_get_sysname != nullptr)
+    {
+        const char *sysname = m_api->device_get_sysname(device);
+        if (sysname != nullptr) m_added[sysname] = path;
+    }
     const bool touch = m_api->device_has_capability(
         device, LIBINPUT_DEVICE_CAP_TOUCH) != 0;
     if (touch)
@@ -230,8 +239,13 @@ void LibinputInputBackend::scan_auto_devices()
     closedir(dir);
 }
 
-bool LibinputInputBackend::init(const ConfInput &conf, int screen_w, int screen_h)
+bool LibinputInputBackend::init(const ConfInput &conf, int screen_w, int screen_h,
+                                int rotation)
 {
+    /* 触摸按物理尺寸归一化后交给 LVGL 旋转;鼠标在逻辑屏幕上移动 */
+    const bool rotated = rotation == 90 || rotation == 270;
+    m_phys_w = rotated ? screen_h : screen_w;
+    m_phys_h = rotated ? screen_w : screen_h;
     m_screen_w = screen_w;
     m_screen_h = screen_h;
     m_swap_xy = conf.touch_swap_xy;
@@ -240,6 +254,9 @@ bool LibinputInputBackend::init(const ConfInput &conf, int screen_w, int screen_
     m_x = screen_w / 2;
     m_y = screen_h / 2;
     for (bool &valid : m_touch_valid) valid = false;
+    m_auto_scan = conf.touch.empty() || conf.touch == "auto" ||
+                  conf.mouse == "auto" || conf.keyboard == "auto";
+    m_last_scan_ms = input_now_ms();
 
     if (!load_api()) return false;
     m_context = m_api->path_create_context(&kInterface, this);
@@ -283,7 +300,17 @@ int LibinputInputBackend::poll(InputEvent *events, int max, int timeout_ms)
     pfd.fd = m_api->get_fd(m_context);
     pfd.events = POLLIN;
     const int ready = ::poll(&pfd, 1, timeout_ms);
-    if (ready <= 0) return 0;
+    if (ready <= 0)
+    {
+        /* path 模式不感知热插拔,空闲时定期重扫 /dev/input */
+        const uint32_t now = input_now_ms();
+        if (m_auto_scan && now - m_last_scan_ms >= 1000)
+        {
+            m_last_scan_ms = now;
+            scan_auto_devices();
+        }
+        return 0;
+    }
 
     m_api->dispatch(m_context);
     int count = 0;
@@ -303,6 +330,17 @@ void LibinputInputBackend::handle_event(void *raw, InputEvent *events, int max,
     const uint32_t now = input_now_ms();
     switch (type)
     {
+        case LIBINPUT_EVENT_DEVICE_REMOVED:
+        {
+            libinput_device *device = m_api->event_get_device(event);
+            if (device == nullptr) break;
+            if (m_api->device_get_sysname != nullptr)
+            {
+                const char *sysname = m_api->device_get_sysname(device);
+                if (sysname != nullptr) m_added.erase(sysname);
+            }
+            break;
+        }
         case LIBINPUT_EVENT_DEVICE_ADDED:
         {
             libinput_device *device = m_api->event_get_device(event);
@@ -333,15 +371,15 @@ void LibinputInputBackend::handle_event(void *raw, InputEvent *events, int max,
             if (pressed)
             {
                 const double raw_x = m_api->touch_x(
-                    touch, (uint32_t)(m_swap_xy ? m_screen_h : m_screen_w));
+                    touch, (uint32_t)(m_swap_xy ? m_phys_h : m_phys_w));
                 const double raw_y = m_api->touch_y(
-                    touch, (uint32_t)(m_swap_xy ? m_screen_w : m_screen_h));
+                    touch, (uint32_t)(m_swap_xy ? m_phys_w : m_phys_h));
                 double x = m_swap_xy ? raw_y : raw_x;
                 double y = m_swap_xy ? raw_x : raw_y;
-                if (m_invert_x) x = (double)(m_screen_w - 1) - x;
-                if (m_invert_y) y = (double)(m_screen_h - 1) - y;
-                out.x = (int32_t)std::clamp(x, 0.0, (double)(m_screen_w - 1));
-                out.y = (int32_t)std::clamp(y, 0.0, (double)(m_screen_h - 1));
+                if (m_invert_x) x = (double)(m_phys_w - 1) - x;
+                if (m_invert_y) y = (double)(m_phys_h - 1) - y;
+                out.x = (int32_t)std::clamp(x, 0.0, (double)(m_phys_w - 1));
+                out.y = (int32_t)std::clamp(y, 0.0, (double)(m_phys_h - 1));
                 m_touch_x[cache] = out.x;
                 m_touch_y[cache] = out.y;
                 m_touch_valid[cache] = true;
@@ -357,8 +395,8 @@ void LibinputInputBackend::handle_event(void *raw, InputEvent *events, int max,
                 }
                 else
                 {
-                    out.x = std::clamp(m_x, 0, std::max(0, m_screen_w - 1));
-                    out.y = std::clamp(m_y, 0, std::max(0, m_screen_h - 1));
+                    out.x = m_touch_x[cache];
+                    out.y = m_touch_y[cache];
                 }
                 m_touch_valid[cache] = false;
             }

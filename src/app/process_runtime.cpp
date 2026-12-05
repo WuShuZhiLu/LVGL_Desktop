@@ -115,7 +115,8 @@ bool ProcessRuntime::start(const AppInfo &app, lv_obj_t *, AppInstance &)
         LDESK_LOGE("fork app-host failed");
         if (handshake[0] >= 0) close(handshake[0]);
         if (handshake[1] >= 0) close(handshake[1]);
-        m_input->resume(*m_input_conf, m_backend->width(), m_backend->height());
+        m_input->resume(*m_input_conf, m_backend->width(), m_backend->height(),
+                        m_display->rotation);
         m_backend->acquire();
         return false;
     }
@@ -168,7 +169,8 @@ bool ProcessRuntime::start(const AppInfo &app, lv_obj_t *, AppInstance &)
     const bool app_ready = handshake[0] >= 0 && read_byte(handshake[0], ready) &&
                            ready == 'R';
 
-    if (!m_input->resume(*m_input_conf, m_backend->width(), m_backend->height()))
+    if (!m_input->resume(*m_input_conf, m_backend->width(), m_backend->height(),
+                         m_display->rotation))
     {
         LDESK_LOGW("input: failed to resume after app %s", app.id.c_str());
     }
