@@ -13,7 +13,7 @@ set -eu
 . "$(dirname "$0")/common.sh"
 
 echo "clean:"
-echo "  bin:  $REMOTE_BIN/ldesk $REMOTE_BIN/ldesk-app-host"
+echo "  bin:  $REMOTE_BIN/ldesk $REMOTE_BIN/ldesk-app-host $REMOTE_BIN/ldesk-cast"
 echo "  conf: $REMOTE_CONF"
 echo "  apps: $APPS_DIR"
 echo "  res:  $REMOTE_WALLPAPERS $REMOTE_LANG $REMOTE_FONTS $REMOTE_LIB"
@@ -25,7 +25,7 @@ then
     [ "$answer" = "y" ] || [ "$answer" = "Y" ] || exit 1
 fi
 
-rm -f "$REMOTE_BIN/ldesk" "$REMOTE_BIN/ldesk-app-host"
+rm -f "$REMOTE_BIN/ldesk" "$REMOTE_BIN/ldesk-app-host" "$REMOTE_BIN/ldesk-cast"
 
 # 配置与资源整目录删除
 rm -rf "$REMOTE_CONF" "$APPS_DIR"

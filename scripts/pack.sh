@@ -13,7 +13,7 @@ NAME="ldesk-${VERSION}-${ARCH}"
 STAGE="$(mktemp -d /tmp/ldesk-pack-XXXXXX)"
 trap 'rm -rf "$STAGE"' EXIT
 
-for file in "$BUILD_DIR/ldesk" "$BUILD_DIR/ldesk-app-host" \
+for file in "$BUILD_DIR/ldesk" "$BUILD_DIR/ldesk-app-host" "$BUILD_DIR/ldesk-cast" \
             "$BUILD_DIR/apps/terminal/libterminal.so" \
             "$BUILD_DIR/apps/settings/libsettings.so" \
             "$BUILD_DIR/apps/filemgr/libfilemgr.so"
@@ -33,7 +33,7 @@ mkdir -p "$PKG/files/bin" \
          "$PKG/files/conf/panels" \
          "$PKG/docs"
 
-cp "$BUILD_DIR/ldesk" "$BUILD_DIR/ldesk-app-host" "$PKG/files/bin/"
+cp "$BUILD_DIR/ldesk" "$BUILD_DIR/ldesk-app-host" "$BUILD_DIR/ldesk-cast" "$PKG/files/bin/"
 for app in terminal settings filemgr
 do
     mkdir -p "$PKG/files/apps/$app"

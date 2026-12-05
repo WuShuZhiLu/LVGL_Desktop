@@ -16,8 +16,8 @@ set -eu
 mkdir -p "$REMOTE_BIN" "$REMOTE_CONF/boards" "$APPS_DIR" "$REMOTE_LANG" "$REMOTE_WALLPAPERS" "$REMOTE_FONTS" "$REMOTE_LIB"
 
 # ---- 二进制 ----
-cp -f "$PKG_FILES/bin/ldesk" "$PKG_FILES/bin/ldesk-app-host" "$REMOTE_BIN/"
-chmod +x "$REMOTE_BIN/ldesk" "$REMOTE_BIN/ldesk-app-host"
+cp -f "$PKG_FILES/bin/ldesk" "$PKG_FILES/bin/ldesk-app-host" "$PKG_FILES/bin/ldesk-cast" "$REMOTE_BIN/"
+chmod +x "$REMOTE_BIN/ldesk" "$REMOTE_BIN/ldesk-app-host" "$REMOTE_BIN/ldesk-cast"
 
 # ---- 配置与资源 ----
 cp -f "$PKG_FILES/conf/ldesk.ini" "$PKG_FILES/conf/zlog.conf" "$REMOTE_CONF/"
@@ -57,4 +57,4 @@ fi
 # ---- 应用 ----
 cp -R "$PKG_FILES/apps/." "$APPS_DIR/"
 
-echo "install ok: $REMOTE_BIN/ldesk $REMOTE_CONF/ldesk.ini"
+echo "install ok: $REMOTE_BIN/ldesk $REMOTE_BIN/ldesk-app-host $REMOTE_BIN/ldesk-cast"

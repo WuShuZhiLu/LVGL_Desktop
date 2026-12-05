@@ -13,7 +13,7 @@ set -eu
 . "$(dirname "$0")/common.sh"
 
 echo "uninstall:"
-echo "  bin:  $REMOTE_BIN/ldesk $REMOTE_BIN/ldesk-app-host"
+echo "  bin:  $REMOTE_BIN/ldesk $REMOTE_BIN/ldesk-app-host $REMOTE_BIN/ldesk-cast"
 echo "  conf: $REMOTE_CONF (purge=$PURGE_CONFIG)"
 echo "  apps: $APPS_DIR (purge=$PURGE_APPS)"
 echo "  data: $REMOTE_DATA (purge=$PURGE_DATA)"
@@ -25,7 +25,7 @@ then
     [ "$answer" = "y" ] || [ "$answer" = "Y" ] || exit 1
 fi
 
-rm -f "$REMOTE_BIN/ldesk" "$REMOTE_BIN/ldesk-app-host"
+rm -f "$REMOTE_BIN/ldesk" "$REMOTE_BIN/ldesk-app-host" "$REMOTE_BIN/ldesk-cast"
 
 if [ "$PURGE_CONFIG" = "1" ]
 then

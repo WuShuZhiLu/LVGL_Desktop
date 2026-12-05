@@ -115,7 +115,7 @@ usr/lib/aarch64-linux-gnu/libdrm.a   (或 libdrm.so)
 - `build/ldesk` —— Shell 主程序(aarch64 ELF)
 - `build/ldesk-app-host` —— 应用宿主进程,需部署到板机 `/usr/local/bin/`
 - `build/apps/hello/` —— 示例应用(`libhello.so` + `manifest.json`)
-- `build/test_conf` / `test_protocol` / `test_input` —— 纯逻辑单元测试(交叉构建时不能在构建机直接运行)
+- `build/test_conf` / `test_input` / `test_settings` —— 纯逻辑单元测试(交叉构建时不能在构建机直接运行)
 
 ## 运行时后端选择
 
@@ -161,7 +161,7 @@ ldesk-0.1.0-aarch64/
   common.sh
   deploy.ini                             # 板机路径与策略
   files/
-    bin/ldesk, bin/ldesk-app-host
+    bin/ldesk, bin/ldesk-app-host, bin/ldesk-cast   # cast 为调试页投屏服务
     apps/settings/libsettings.so, apps/terminal/, apps/filemgr/   # 安装到 /opt/ldesk/apps
     opt/ldesk/lang/*.ini
     opt/ldesk/wallpapers/*     # 原图 + hero/theme/thumb 派生图;原图必须是 baseline JPEG
@@ -259,7 +259,6 @@ sudo ldesk /etc/ldesk/ldesk.ini
 ```bash
 g++ -std=c++17 -Isrc -Iinclude -Ithird_party/inih \
     third_party/inih/ini.c tests/test_conf.cpp src/core/conf.cpp -o /tmp/test_conf && /tmp/test_conf
-g++ -std=c++17 -Isrc -Iinclude tests/test_protocol.cpp src/compositor/surface.cpp -o /tmp/test_protocol && /tmp/test_protocol
 g++ -std=c++17 -Isrc -Iinclude tests/test_input.cpp src/input/input_event.cpp -o /tmp/test_input && /tmp/test_input
 ```
 
