@@ -3,17 +3,16 @@
  * @brief   Settings -> Debug: desktop MJPEG casting service
  */
 #include "settings_internal.h"
+#include <ldesk/async_task.h>
 
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
-#include <fcntl.h>
 #include <ifaddrs.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <signal.h>
 #include <string>
-#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -25,6 +24,7 @@ namespace
 
 constexpr const char *kCastPidFile = "/tmp/ldesk-cast.pid";
 std::string g_cast_error;
+bool g_cast_busy = false;
 
 pid_t cast_pid()
 {
@@ -84,14 +84,6 @@ bool cast_start()
     if (pid < 0) return false;
     if (pid == 0)
     {
-        const int log = open("/tmp/ldesk-cast.log",
-                             O_WRONLY | O_CREAT | O_APPEND, 0644);
-        if (log >= 0)
-        {
-            dup2(log, STDOUT_FILENO);
-            dup2(log, STDERR_FILENO);
-            if (log > STDERR_FILENO) close(log);
-        }
         setsid();
         const pid_t child = fork();
         if (child < 0) _exit(1);
@@ -131,19 +123,24 @@ void refresh_debug_async(void *)
     rebuild_all();
 }
 
+/**
+ * @brief 启停投屏:等待子进程就绪的工作放后台线程,UI 线程只在完成后刷新
+ */
 void cast_toggle(lv_event_t *)
 {
-    const bool running = cast_running();
+    if (g_cast_busy) return;
+    const bool starting = !cast_running();
     g_cast_error.clear();
-    if (running)
-    {
-        cast_stop();
-    }
-    else if (!cast_start())
-    {
-        g_cast_error = T("settings.debug.startFailed");
-    }
+    g_cast_busy = true;
     lv_async_call(refresh_debug_async, nullptr);
+    ldesk::async_run<bool>(
+        [starting]() { return starting ? cast_start() : cast_stop(); },
+        [starting](const bool ok)
+        {
+            g_cast_busy = false;
+            if (!ok) g_cast_error = T("settings.debug.startFailed");
+            if (g.current == Page::Debug) rebuild_all();
+        });
 }
 
 lv_obj_t *status_dot(lv_obj_t *parent, bool on)
@@ -203,6 +200,10 @@ void render_debug()
         running ? col_surface() : col_accent(),
         running ? col_text() : 0xffffff);
     lv_obj_add_event_cb(toggle, cast_toggle, LV_EVENT_CLICKED, nullptr);
+    if (g_cast_busy)
+    {
+        lv_obj_add_state(toggle, LV_STATE_DISABLED);
+    }
 
     if (!g_cast_error.empty())
     {

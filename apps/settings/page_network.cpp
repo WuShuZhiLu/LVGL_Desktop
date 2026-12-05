@@ -1,10 +1,13 @@
 #include "settings_internal.h"
 
+#include <ldesk/async_task.h>
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <functional>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -14,7 +17,17 @@ namespace lds
 namespace
 {
 lv_obj_t *g_net_menu = nullptr;
+bool g_net_busy = false;      /* 网络操作执行中,忽略新的操作 */
+bool g_net_loading = false;   /* 网络状态查询中,避免重复发起 */
 }
+
+/* nm 操作与重新查询的结果,由工作线程产出 */
+struct NetResult
+{
+    bool ok = true;
+    const char *error_key = "";  /* 失败时的文案键,仅 UI 线程翻译 */
+    NetworkState net;
+};
 
 std::string run_capture(const char *cmd)
 {
@@ -157,11 +170,15 @@ bool is_secure(const std::string &security)
     return !security.empty() && security != "--";
 }
 
-void refresh_net()
+/**
+ * @brief 查询网络状态,只产出数据
+ * @note   会同步执行多次 nmcli,须在工作线程调用
+ */
+NetworkState query_net()
 {
-    g.net = NetworkState{};
-    g.net.nm = nm_available();
-    if (!g.net.nm) return;
+    NetworkState net;
+    net.nm = nm_available();
+    if (!net.nm) return net;
 
     const std::string status = run_capture(
         "nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status 2>/dev/null");
@@ -175,19 +192,19 @@ void refresh_net()
         if (f.size() < 4) continue;
         if (f[1] == "wifi" || f[0].rfind("wlan", 0) == 0)
         {
-            g.net.wifi_dev = f[0];
-            g.net.wifi_connected = f[2] == "connected";
-            g.net.wifi_conn = f[3];
+            net.wifi_dev = f[0];
+            net.wifi_connected = f[2] == "connected";
+            net.wifi_conn = f[3];
         }
         else if (f[1] == "ethernet" || f[0].rfind("eth", 0) == 0)
         {
-            g.net.wired_dev = f[0];
-            g.net.wired_connected = f[2] == "connected";
-            g.net.wired_conn = f[3];
+            net.wired_dev = f[0];
+            net.wired_connected = f[2] == "connected";
+            net.wired_conn = f[3];
         }
     }
 
-    if (!g.net.wifi_dev.empty())
+    if (!net.wifi_dev.empty())
     {
         const std::string list = run_capture(
             "nmcli -t -f ACTIVE,SSID,SIGNAL,SECURITY device wifi list 2>/dev/null");
@@ -205,7 +222,7 @@ void refresh_net()
             n.signal = atoi(f[2].c_str());
             n.security = f[3] == "--" ? "" : f[3];
             bool duplicate = false;
-            for (const WifiNetwork &old : g.net.networks)
+            for (const WifiNetwork &old : net.networks)
             {
                 if (old.ssid == n.ssid)
                 {
@@ -216,43 +233,44 @@ void refresh_net()
             if (duplicate) continue;
             if (n.active)
             {
-                g.net.wifi_connected = true;
-                g.net.wifi_ssid = n.ssid;
+                net.wifi_connected = true;
+                net.wifi_ssid = n.ssid;
             }
-            g.net.networks.push_back(n);
+            net.networks.push_back(n);
         }
 
         const std::string show = run_capture(
             F("nmcli -t -f IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,GENERAL.HWADDR device show %s 2>/dev/null",
-              g.net.wifi_dev.c_str()).c_str());
+              net.wifi_dev.c_str()).c_str());
         size_t pos = 0;
         while (pos < show.size())
         {
             size_t end = show.find('\n', pos);
             if (end == std::string::npos) end = show.size();
-            apply_show_line(split_t(show.substr(pos, end - pos)), g.net, true);
+            apply_show_line(split_t(show.substr(pos, end - pos)), net, true);
             pos = end + 1;
         }
-        if (g.net.wifi_ssid.empty() && g.net.wifi_connected)
+        if (net.wifi_ssid.empty() && net.wifi_connected)
         {
-            g.net.wifi_ssid = g.net.wifi_conn;
+            net.wifi_ssid = net.wifi_conn;
         }
     }
 
-    if (!g.net.wired_dev.empty())
+    if (!net.wired_dev.empty())
     {
         const std::string show = run_capture(
             F("nmcli -t -f IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,GENERAL.HWADDR device show %s 2>/dev/null",
-              g.net.wired_dev.c_str()).c_str());
+              net.wired_dev.c_str()).c_str());
         size_t pos = 0;
         while (pos < show.size())
         {
             size_t end = show.find('\n', pos);
             if (end == std::string::npos) end = show.size();
-            apply_show_line(split_t(show.substr(pos, end - pos)), g.net, false);
+            apply_show_line(split_t(show.substr(pos, end - pos)), net, false);
             pos = end + 1;
         }
     }
+    return net;
 }
 
 bool connect_wifi(const std::string &ssid, const std::string &password)
@@ -264,46 +282,96 @@ bool connect_wifi(const std::string &ssid, const std::string &password)
     return run_args(args, secure ? &password : nullptr) == 0;
 }
 
+/**
+ * @brief 应用后台结果:更新网络状态与错误提示,仍在网络页时刷新界面
+ */
+void net_state_apply(const NetResult &result)
+{
+    g_net_busy = false;
+    g.net_stale = false;
+    g.net = result.net;
+    g.net_error = result.ok ? std::string() : T(result.error_key);
+    if (g.current == Page::Network) rebuild_all();
+}
+
+/**
+ * @brief 在工作线程执行 op(返回非 0 表示失败)并重新查询网络状态
+ * @param error_key 失败文案键
+ * @param apply     结果处理,在 UI 线程执行
+ */
+void net_run_async(std::function<int()> op, const char *error_key,
+                   std::function<void(const NetResult &)> apply = net_state_apply)
+{
+    g_net_busy = true;
+    ldesk::async_run<NetResult>(
+        [op, error_key]()
+        {
+            NetResult result;
+            result.ok = op() == 0;
+            result.error_key = error_key;
+            result.net = query_net();
+            return result;
+        },
+        apply);
+}
+
+/** 查询网络状态;g.net_stale 为 true 时由页面渲染触发 */
+void net_load_async()
+{
+    g_net_loading = true;
+    ldesk::async_run<NetworkState>(
+        []() { return query_net(); },
+        [](const NetworkState &net)
+        {
+            g_net_loading = false;
+            g.net_stale = false;
+            g.net = net;
+            if (g.current == Page::Network) rebuild_all();
+        });
+}
+
+void net_async_reset()
+{
+    g_net_busy = false;
+    g_net_loading = false;
+}
+
 void disconnect_wifi()
 {
-    if (g.net.wifi_dev.empty()) return;
-    if (run_args({"nmcli", "device", "disconnect", g.net.wifi_dev}, nullptr) != 0)
-    {
-        g.net_error = T("settings.network.disconnectFailed");
-    }
-    refresh_net();
-    rebuild_all();
+    if (g_net_busy || g.net.wifi_dev.empty()) return;
+    const std::string dev = g.net.wifi_dev;
+    net_run_async([dev]() { return run_args({"nmcli", "device", "disconnect", dev}, nullptr); },
+                  "settings.network.disconnectFailed");
 }
 
 void forget_wifi()
 {
-    if (g.net.wifi_conn.empty()) return;
-    if (run_args({"nmcli", "connection", "delete", g.net.wifi_conn}, nullptr) != 0)
-    {
-        g.net_error = T("settings.network.disconnectFailed");
-    }
-    refresh_net();
-    rebuild_all();
+    if (g_net_busy || g.net.wifi_conn.empty()) return;
+    const std::string conn = g.net.wifi_conn;
+    net_run_async([conn]() { return run_args({"nmcli", "connection", "delete", conn}, nullptr); },
+                  "settings.network.disconnectFailed");
 }
 
 void scan_wifi()
 {
-    run_args({"nmcli", "device", "wifi", "rescan"}, nullptr);
-    usleep(350000);
-    refresh_net();
-    rebuild_all();
+    if (g_net_busy) return;
+    net_run_async([]()
+                  {
+                      /* rescan 紧接上次扫描会返回非 0,结果不影响列表刷新 */
+                      run_args({"nmcli", "device", "wifi", "rescan"}, nullptr);
+                      usleep(350000);
+                      return 0;
+                  },
+                  "settings.network.disconnectFailed");
 }
 
 void wired_toggle()
 {
-    if (g.net.wired_dev.empty()) return;
-    const char *action = g.net.wired_connected ? "disconnect" : "connect";
-    if (run_args({"nmcli", "device", action, g.net.wired_dev}, nullptr) != 0)
-    {
-        g.net_error = T("settings.network.disconnectFailed");
-    }
-    refresh_net();
-    rebuild_all();
+    if (g_net_busy || g.net.wired_dev.empty()) return;
+    const std::string dev = g.net.wired_dev;
+    const std::string action = g.net.wired_connected ? "disconnect" : "connect";
+    net_run_async([dev, action]() { return run_args({"nmcli", "device", action, dev}, nullptr); },
+                  "settings.network.disconnectFailed");
 }
 
 /* -------------------------------------------------------------- overlays */
@@ -344,18 +412,29 @@ void modal_join(lv_event_t *)
         }
         return;
     }
-    if (connect_wifi(g.connect_ssid, password))
-    {
-        close_modal();
-        g.net_error.clear();
-        refresh_net();
-        rebuild_all();
-    }
-    else if (g.modal_error != nullptr)
-    {
-        lv_label_set_text(g.modal_error, T("settings.network.connectFailed"));
-        lv_obj_clear_flag(g.modal_error, LV_OBJ_FLAG_HIDDEN);
-    }
+    if (g_net_busy) return;
+    /* 连接成功才关闭弹窗;失败时弹窗仍在则原地提示 */
+    const std::string ssid = g.connect_ssid;
+    net_run_async([ssid, password]() { return connect_wifi(ssid, password) ? 0 : 1; },
+                  "settings.network.connectFailed",
+                  [](const NetResult &result)
+                  {
+                      const bool in_modal = !result.ok && g.modal_error != nullptr;
+                      net_state_apply(result);
+                      if (result.ok)
+                      {
+                          close_modal();
+                      }
+                      else if (in_modal && g.modal_error != nullptr)
+                      {
+                          lv_label_set_text(g.modal_error, T("settings.network.connectFailed"));
+                          lv_obj_clear_flag(g.modal_error, LV_OBJ_FLAG_HIDDEN);
+                      }
+                      else if (!result.ok)
+                      {
+                          rebuild_all();
+                      }
+                  });
 }
 
 lv_obj_t *modal_overlay()
@@ -545,17 +624,9 @@ void start_connect(const std::string &ssid, bool secure)
         open_connect_modal(ssid, true);
         return;
     }
-    if (connect_wifi(ssid, ""))
-    {
-        g.net_error.clear();
-        refresh_net();
-        rebuild_all();
-    }
-    else
-    {
-        g.net_error = T("settings.network.connectFailed");
-        rebuild_all();
-    }
+    if (g_net_busy) return;
+    net_run_async([ssid]() { return connect_wifi(ssid, "") ? 0 : 1; },
+                  "settings.network.connectFailed");
 }
 
 void net_tab_clicked(lv_event_t *e)
@@ -711,7 +782,16 @@ void network_connect_clicked(lv_event_t *e)
 
 void render_network()
 {
-    refresh_net();
+    /* 先进入页面,网络信息在后台加载完成后刷新 */
+    if (g.net_stale && !g_net_loading)
+    {
+        net_load_async();
+    }
+    if (g.net_stale)
+    {
+        label(card(g.page), T("settings.common.loading"), font_body(), col_dim());
+        return;
+    }
     if (!g.net.nm)
     {
         lv_obj_t *c = card(g.page);

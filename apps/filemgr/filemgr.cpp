@@ -10,6 +10,7 @@
  * live below the fixed places and persist in ldesk settings.
  */
 #include <ldesk/app.h>
+#include <ldesk/async_task.h>
 #include <ldesk/app_ui.h>
 #include <ldesk/font.h>
 #include <ldesk/i18n.h>
@@ -33,6 +34,7 @@
 #include <ctime>
 #include <dirent.h>
 #include <fcntl.h>
+#include <memory>
 #include <string>
 #include <strings.h>
 #include <sys/stat.h>
@@ -2329,37 +2331,67 @@ void add_sheet_stop(lv_obj_t *obj)
 
 /* --------------------------------------------------------------- preview image/text */
 
+/**
+ * @brief 图片预览:先返回按原图比例定尺寸的空对象,后台解码完成后填充
+ * @return 读不到图片头时返回 nullptr
+ */
 lv_obj_t *image_preview(lv_obj_t *parent, const std::string &path, int max_w, int max_h)
 {
     if (max_w < 10 || max_h < 10) return nullptr;
     lv_image_header_t hdr = {};
     const std::string source = "S:" + path;
-    int width = max_w;
-    int height = max_h;
-    if (lv_image_decoder_get_info(source.c_str(), &hdr) == LV_RESULT_OK &&
-        hdr.w > 0 && hdr.h > 0)
+    if (lv_image_decoder_get_info(source.c_str(), &hdr) != LV_RESULT_OK ||
+        hdr.w <= 0 || hdr.h <= 0)
     {
-        const double scale = std::min(1.0, std::min((double)max_w / hdr.w, (double)max_h / hdr.h));
-        width = std::max(1, (int)(hdr.w * scale));
-        height = std::max(1, (int)(hdr.h * scale));
-    }
-    ldesk_raw_image_t raw = {};
-    if (ldesk_image_cover(path.c_str(), width, height, &raw) != LDESK_OK || raw.data == nullptr)
         return nullptr;
-    auto *dsc = new lv_image_dsc_t{};
-    dsc->header.magic = LV_IMAGE_HEADER_MAGIC;
-    dsc->header.cf = LV_COLOR_FORMAT_ARGB8888;
-    dsc->header.w = width;
-    dsc->header.h = height;
-    dsc->header.stride = width * 4;
-    dsc->data_size = (uint32_t)width * height * 4;
-    dsc->data = raw.data;
+    }
+    const double scale = std::min(1.0, std::min((double)max_w / hdr.w, (double)max_h / hdr.h));
+    const int width = std::max(1, (int)(hdr.w * scale));
+    const int height = std::max(1, (int)(hdr.h * scale));
+
     lv_obj_t *img = lv_image_create(parent);
-    lv_image_set_src(img, dsc);
     lv_obj_set_size(img, width, height);
-    lv_obj_add_event_cb(img, [](lv_event_t *e) {
-        delete static_cast<lv_image_dsc_t *>(lv_event_get_user_data(e));
-    }, LV_EVENT_DELETE, dsc);
+    /* 对象可能先于解码完成被删除,用共享标记避免访问已释放控件 */
+    const auto alive = std::make_shared<bool>(true);
+    lv_obj_add_event_cb(img, [](lv_event_t *e)
+    {
+        const auto flag = static_cast<std::shared_ptr<bool> *>(lv_event_get_user_data(e));
+        **flag = false;
+        delete flag;
+    }, LV_EVENT_DELETE, new std::shared_ptr<bool>(alive));
+
+    ldesk::async_run<lv_image_dsc_t *>(
+        [path, width, height]() -> lv_image_dsc_t *
+        {
+            ldesk_raw_image_t raw = {};
+            if (ldesk_image_cover(path.c_str(), width, height, &raw) != LDESK_OK ||
+                raw.data == nullptr)
+            {
+                return nullptr;
+            }
+            auto *dsc = new lv_image_dsc_t{};
+            dsc->header.magic = LV_IMAGE_HEADER_MAGIC;
+            dsc->header.cf = LV_COLOR_FORMAT_ARGB8888;
+            dsc->header.w = width;
+            dsc->header.h = height;
+            dsc->header.stride = width * 4;
+            dsc->data_size = (uint32_t)width * height * 4;
+            dsc->data = raw.data;
+            return dsc;
+        },
+        [img, alive](lv_image_dsc_t *dsc)
+        {
+            if (dsc == nullptr) return;
+            if (!*alive)
+            {
+                delete dsc;
+                return;
+            }
+            lv_image_set_src(img, dsc);
+            lv_obj_add_event_cb(img, [](lv_event_t *e) {
+                delete static_cast<lv_image_dsc_t *>(lv_event_get_user_data(e));
+            }, LV_EVENT_DELETE, dsc);
+        });
     return img;
 }
 
@@ -3472,6 +3504,7 @@ extern "C" int ldesk_app_main(lv_obj_t *parent)
 
 extern "C" void ldesk_app_deinit(void)
 {
+    ldesk::async_cancel_all();
     g_swipe.deinit();
     if (g_hover_timer != nullptr)
     {

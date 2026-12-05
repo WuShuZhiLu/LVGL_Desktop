@@ -1,5 +1,7 @@
 #include "settings_internal.h"
 
+#include <ldesk/async_task.h>
+
 #include <ldesk/font.h>
 #include <ldesk/swipe_gesture.h>
 
@@ -363,22 +365,55 @@ lv_obj_t *icon_img(lv_obj_t *parent, const lv_image_dsc_t *src)
     return img;
 }
 
+/**
+ * @brief 用已解码的图片创建图像对象
+ */
+lv_obj_t *photo_view(lv_obj_t *parent, lv_image_dsc_t *dsc, int width, int height)
+{
+    lv_obj_t *img = lv_image_create(parent);
+    lv_image_set_src(img, dsc);
+    lv_obj_set_size(img, width, height);
+    lv_obj_update_layout(img);
+    lv_image_set_inner_align(img, LV_IMAGE_ALIGN_CENTER);
+    lv_image_set_inner_align(img, LV_IMAGE_ALIGN_STRETCH);
+    lv_obj_align(img, LV_ALIGN_CENTER, 0, 0);
+    return img;
+}
+
+/**
+ * @brief 图片:未解码时先返回同尺寸空对象,后台解码完成后填充
+ */
 lv_obj_t *photo(lv_obj_t *parent, const std::string &path, int width, int height)
 {
     const std::string key = path + "@" + std::to_string(width) + "x" +
                             std::to_string(height);
     auto it = g_photo_cache.find(key);
-    lv_image_dsc_t *dsc = nullptr;
     if (it != g_photo_cache.end())
     {
-        dsc = it->second;
+        return photo_view(parent, it->second, width, height);
     }
-    else
+
+    lv_obj_t *img = lv_image_create(parent);
+    lv_obj_set_size(img, width, height);
+    lv_obj_align(img, LV_ALIGN_CENTER, 0, 0);
+    /* 对象可能先于解码完成被删除,用共享标记避免访问已释放控件 */
+    const auto alive = std::make_shared<bool>(true);
+    lv_obj_add_event_cb(img, [](lv_event_t *e)
     {
-        ldesk_raw_image_t raw = {};
-        if (ldesk_image_cover(path.c_str(), width, height, &raw) == LDESK_OK)
+        const auto flag = static_cast<std::shared_ptr<bool> *>(lv_event_get_user_data(e));
+        **flag = false;
+        delete flag;
+    }, LV_EVENT_DELETE, new std::shared_ptr<bool>(alive));
+
+    ldesk::async_run<lv_image_dsc_t *>(
+        [path, width, height]() -> lv_image_dsc_t *
         {
-            dsc = new lv_image_dsc_t{};
+            ldesk_raw_image_t raw = {};
+            if (ldesk_image_cover(path.c_str(), width, height, &raw) != LDESK_OK)
+            {
+                return nullptr;
+            }
+            auto *dsc = new lv_image_dsc_t{};
             dsc->header.magic = LV_IMAGE_HEADER_MAGIC;
             dsc->header.cf = LV_COLOR_FORMAT_ARGB8888;
             dsc->header.w = width;
@@ -386,25 +421,17 @@ lv_obj_t *photo(lv_obj_t *parent, const std::string &path, int width, int height
             dsc->header.stride = width * 4;
             dsc->data_size = (uint32_t)width * height * 4;
             dsc->data = raw.data;
+            return dsc;
+        },
+        [img, alive, key](lv_image_dsc_t *dsc)
+        {
+            if (dsc == nullptr) return;
             g_photo_cache[key] = dsc;
-        }
-    }
-    if (dsc != nullptr)
-    {
-        lv_obj_t *img = lv_image_create(parent);
-        lv_image_set_src(img, dsc);
-        lv_obj_set_size(img, width, height);
-        lv_obj_align(img, LV_ALIGN_CENTER, 0, 0);
-        return img;
-    }
-    /* Fallback for a decoder failure: let LVGL try the file directly. */
-    lv_obj_t *img = ldesk_app_image_create(parent, path.c_str());
-    if (img == nullptr) return nullptr;
-    lv_obj_set_size(img, width, height);
-    lv_obj_update_layout(img);
-    lv_image_set_inner_align(img, LV_IMAGE_ALIGN_CENTER);
-    lv_image_set_inner_align(img, LV_IMAGE_ALIGN_STRETCH);
-    lv_obj_align(img, LV_ALIGN_CENTER, 0, 0);
+            if (*alive)
+            {
+                lv_image_set_src(img, dsc);
+            }
+        });
     return img;
 }
 
@@ -513,6 +540,7 @@ void nav_clicked(lv_event_t *e)
     g.current = page;
     g.detail = Detail::None;
     g.net_error.clear();
+    if (page == Page::Network) g.net_stale = true;
     g.bindings.clear();
     if (g.hw_timer != nullptr)
     {
@@ -595,8 +623,15 @@ std::string meta_text()
 
 void update_header()
 {
-    if (g.title == nullptr || g.subtitle == nullptr || g.meta == nullptr)
+    if (g.title == nullptr || g.subtitle == nullptr)
     {
+        return;
+    }
+    if (g.compact && g.compact_home)
+    {
+        set_label(g.title, T("settings.title"));
+        set_label(g.subtitle, T("settings.compact.choose"));
+        set_label(g.meta, "");
         return;
     }
     std::string title;
@@ -677,7 +712,7 @@ void update_header()
     }
     lv_label_set_text(g.title, title.c_str());
     lv_label_set_text(g.subtitle, subtitle.c_str());
-    lv_label_set_text(g.meta, meta_text().c_str());
+    set_label(g.meta, meta_text());
 }
 
 /* -------------------------------------------------------------- sidebar */
@@ -919,13 +954,18 @@ lv_obj_t *window_button(lv_obj_t *parent, bool close)
     return btn;
 }
 
+void compact_item_clicked(lv_event_t *e);
+void compact_back_clicked(lv_event_t *);
+
 void render_header()
 {
     lv_obj_t *hd = box(g.main);
     g.header = hd;
-    lv_obj_set_size(hd, lv_pct(100), kHeaderH);
-    lv_obj_set_style_pad_left(hd, 24, 0);
-    lv_obj_set_style_pad_right(hd, 24, 0);
+    const int header_h = g.compact ? kCompactHeaderH : kHeaderH;
+    const int header_pad = g.compact ? kCompactPadX : 24;
+    lv_obj_set_size(hd, lv_pct(100), header_h);
+    lv_obj_set_style_pad_left(hd, header_pad, 0);
+    lv_obj_set_style_pad_right(hd, header_pad, 0);
     lv_obj_set_style_border_width(hd, 1, 0);
     lv_obj_set_style_border_side(hd, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_color(hd, C(col_border()), 0);
@@ -933,6 +973,24 @@ void render_header()
     lv_obj_set_style_bg_color(hd, C(col_bg()), 0);
     lv_obj_set_style_bg_opa(hd, LV_OPA_COVER, 0);
     flex_row(hd, 12);
+
+    /* 紧凑布局:页头左侧返回按钮,回到分类入口页 */
+    if (g.compact && !g.compact_home)
+    {
+        lv_obj_t *back = lv_button_create(hd);
+        lv_obj_remove_style_all(back);
+        lv_obj_add_flag(back, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(back, 40, 40);
+        lv_obj_set_style_radius(back, 999, 0);
+        lv_obj_set_style_bg_color(back, C(col_surface2()), 0);
+        lv_obj_set_style_bg_opa(back, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(back, 1, 0);
+        lv_obj_set_style_border_color(back, C(col_border()), 0);
+        lv_obj_t *back_icon = icon_img(back, dim_icon(&ic_chevronLeft_12_dim_dark,
+                                                      &ic_chevronLeft_12_dim_light));
+        lv_obj_center(back_icon);
+        lv_obj_add_event_cb(back, compact_back_clicked, LV_EVENT_CLICKED, nullptr);
+    }
 
     lv_obj_t *copy = box(hd);
     lv_obj_set_flex_grow(copy, 1);
@@ -942,6 +1000,14 @@ void render_header()
     g.subtitle = label(copy, "", font_small(), col_dim());
     lv_obj_set_width(g.subtitle, lv_pct(100));
     lv_label_set_long_mode(g.subtitle, LV_LABEL_LONG_DOT);
+
+    if (g.compact)
+    {
+        /* 紧凑布局不显示页头右侧信息与窗口按钮 */
+        g.meta = nullptr;
+        update_header();
+        return;
+    }
 
     lv_obj_t *right = box(hd);
     lv_obj_set_size(right, 140, kHeaderH);
@@ -976,11 +1042,98 @@ void render_header()
 
 /* ---------------------------------------------------------------- page */
 
+/**
+ * @brief 紧凑布局的分类入口页:两列卡片,图标 + 标题 + 副标题 + 箭头
+ */
+void render_compact_home()
+{
+    lv_obj_t *grid = box(g.page);
+    lv_obj_set_width(grid, lv_pct(100));
+    lv_obj_set_height(grid, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(grid, 9, 0);
+    lv_obj_set_style_pad_column(grid, 9, 0);
+    const int item_w = (g.display_w - 2 * kCompactPadX - 9) / 2;
+
+    for (const NavItem &item : kNav)
+    {
+        if (!nav_visible(item)) continue;
+        lv_obj_t *btn = lv_button_create(grid);
+        lv_obj_remove_style_all(btn);
+        lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(btn, item_w, 64);
+        lv_obj_set_style_radius(btn, 14, 0);
+        lv_obj_set_style_bg_color(btn, C(col_surface()), 0);
+        lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, LV_STATE_PRESSED);
+        lv_obj_set_style_bg_color(btn, C(col_surface2()), LV_STATE_PRESSED);
+        lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, LV_STATE_PRESSED);
+        lv_obj_set_style_border_width(btn, 1, 0);
+        lv_obj_set_style_border_color(btn, C(col_border()), 0);
+        lv_obj_set_style_pad_left(btn, 10, 0);
+        lv_obj_set_style_pad_right(btn, 12, 0);
+        flex_row(btn, 13);
+
+        lv_obj_t *icon_box = box(btn);
+        lv_obj_set_size(icon_box, 42, 42);
+        lv_obj_set_style_radius(icon_box, 12, 0);
+        lv_obj_set_style_bg_color(icon_box, C(col_accent()), 0);
+        lv_obj_set_style_bg_opa(icon_box, 33, 0);
+        lv_obj_t *icon = icon_img(icon_box, nav_icon(item.page, false));
+        lv_obj_center(icon);
+
+        lv_obj_t *copy = box(btn);
+        lv_obj_set_flex_grow(copy, 1);
+        lv_obj_set_width(copy, 1);
+        flex_col(copy, 2);
+        lv_obj_t *name = label(copy, T(item.key), font_body(), col_text());
+        lv_obj_set_width(name, lv_pct(100));
+        lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+        const std::string sub_key = F("settings.page.%s.sub",
+                                      item.key + (sizeof("settings.nav.") - 1));
+        lv_obj_t *desc = label(copy, T(sub_key.c_str()), font_tiny(), col_dim());
+        lv_obj_set_width(desc, lv_pct(100));
+        lv_label_set_long_mode(desc, LV_LABEL_LONG_DOT);
+
+        lv_obj_t *chevron = icon_img(btn, dim_icon(&ic_chevronRight_10_dim_dark,
+                                                   &ic_chevronRight_10_dim_light));
+        lv_obj_set_style_translate_x(chevron, 4, 0);
+
+        lv_obj_add_event_cb(btn, compact_item_clicked, LV_EVENT_CLICKED,
+                            (void *)(intptr_t)item.page);
+    }
+}
+
+void compact_item_clicked(lv_event_t *e)
+{
+    const Page page = (Page)(intptr_t)lv_event_get_user_data(e);
+    g.current = page;
+    g.detail = Detail::None;
+    g.compact_home = false;
+    g.net_error.clear();
+    if (page == Page::Network) g.net_stale = true;
+    rebuild_all();
+}
+
+void compact_back_clicked(lv_event_t *)
+{
+    g.compact_home = true;
+    g.detail = Detail::None;
+    rebuild_all();
+}
+
 void render_page()
 {
     g.bindings.clear();
     g.bright_slider = nullptr;
     g.bright_value = nullptr;
+    if (g.compact && g.compact_home)
+    {
+        render_compact_home();
+        return;
+    }
     switch (g.current)
     {
         case Page::Display: render_display(); break;
@@ -995,6 +1148,46 @@ void render_page()
         case Page::About: render_about(); break;
         case Page::Debug: render_debug(); break;
     }
+}
+
+/**
+ * @brief 后台读取系统信息;已有加载在途时忽略本次请求
+ * @param then 完成后在 UI 线程调用,为空时仅在关于/硬件页刷新界面
+ */
+void sys_load_async(std::function<void()> then)
+{
+    if (g.sys_loading) return;
+    g.sys_loading = true;
+    ldesk::async_run<ldesk_sysinfo_t>(
+        []()
+        {
+            ldesk_sysinfo_t sys = {};
+            ldesk_sysinfo_read(&sys);
+            return sys;
+        },
+        [then](const ldesk_sysinfo_t &sys)
+        {
+            g.sys = sys;
+            g.sys_loaded = true;
+            g.sys_loading = false;
+            if (then)
+            {
+                then();
+            }
+            else if (g.current == Page::About || g.current == Page::Hardware)
+            {
+                rebuild_all();
+            }
+        });
+}
+
+bool sys_ready()
+{
+    if (!g.sys_loaded && !g.sys_loading)
+    {
+        sys_load_async(nullptr);
+    }
+    return g.sys_loaded;
 }
 
 void start_hw_timer()
@@ -1042,7 +1235,7 @@ void rebuild_all()
     g.net_error_label = nullptr;
     g.bindings.clear();
 
-    render_sidebar();
+    if (!g.compact) render_sidebar();
 
     lv_obj_t *main = box(g.root);
     g.main = main;
@@ -1060,10 +1253,11 @@ void rebuild_all()
     lv_obj_set_width(scroll, lv_pct(100));
     lv_obj_set_flex_grow(scroll, 1);
     lv_obj_set_style_bg_opa(scroll, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_pad_left(scroll, kPagePadX, 0);
-    lv_obj_set_style_pad_right(scroll, kPagePadX, 0);
-    lv_obj_set_style_pad_top(scroll, kPagePadY, 0);
-    lv_obj_set_style_pad_bottom(scroll, kPagePadBottom, 0);
+    const int pad_x = g.compact ? kCompactPadX : kPagePadX;
+    lv_obj_set_style_pad_left(scroll, pad_x, 0);
+    lv_obj_set_style_pad_right(scroll, pad_x, 0);
+    lv_obj_set_style_pad_top(scroll, g.compact ? kCompactPadY : kPagePadY, 0);
+    lv_obj_set_style_pad_bottom(scroll, g.compact ? kCompactPadBottom : kPagePadBottom, 0);
     lv_obj_add_flag(scroll, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(scroll, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(scroll, LV_SCROLLBAR_MODE_AUTO);
@@ -1087,7 +1281,7 @@ void rebuild_all()
 
     render_page();
     update_header();
-    if (g.current == Page::Hardware)
+    if (g.current == Page::Hardware && !(g.compact && g.compact_home))
     {
         refresh_hw();
         start_hw_timer();
@@ -1108,6 +1302,11 @@ void swipe_back()
     else if (g.detail != Detail::None)
     {
         g.detail = Detail::None;
+        rebuild_all();
+    }
+    else if (g.compact && !g.compact_home)
+    {
+        g.compact_home = true;
         rebuild_all();
     }
     else
@@ -1151,6 +1350,11 @@ extern "C" int ldesk_app_main(lv_obj_t *parent)
 
     g.current = Page::Display;
     g.detail = Detail::None;
+    /* 小面板(对角线 < 5.5 寸)用紧凑布局,与文件管理器的判定一致 */
+    const char *diagonal_env = getenv("LDESK_DISPLAY_DIAGONAL_IN");
+    const double diagonal = diagonal_env != nullptr ? atof(diagonal_env) : 0.0;
+    g.compact = diagonal > 0.0 && diagonal < 5.5;
+    g.compact_home = true;
     g.has_mouse = getenv("LDESK_HAS_MOUSE") != nullptr &&
                   strcmp(getenv("LDESK_HAS_MOUSE"), "1") == 0;
     g.lang = lang_short();
@@ -1175,10 +1379,14 @@ extern "C" int ldesk_app_main(lv_obj_t *parent)
     g.display_w = lv_obj_get_width(parent);
     g.display_h = lv_obj_get_height(parent);
 
-    ldesk_sysinfo_read(&g.sys);
+    net_async_reset();
+    g.sys_loaded = false;
+    g.sys_loading = false;
     scan_wallpapers();
     rebuild_all();
     init_swipe();
+    /* 系统信息提前在后台加载,进入关于/硬件页时通常已就绪 */
+    sys_load_async(nullptr);
     if (g.has_mouse)
     {
         g.hover_timer = lv_timer_create(hover_timer_cb, 100, nullptr);
@@ -1188,6 +1396,7 @@ extern "C" int ldesk_app_main(lv_obj_t *parent)
 
 extern "C" void ldesk_app_deinit(void)
 {
+    ldesk::async_cancel_all();
     g_swipe.deinit();
     if (g.hw_timer != nullptr)
     {

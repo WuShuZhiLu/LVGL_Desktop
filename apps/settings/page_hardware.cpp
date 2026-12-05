@@ -338,7 +338,11 @@ void storage_card(lv_obj_t *parent, const ldesk_storage_t *s)
 
 void render_hardware()
 {
-    ldesk_sysinfo_read(&g.sys);
+    if (!sys_ready())
+    {
+        label(card(g.page), T("settings.common.loading"), font_body(), col_dim());
+        return;
+    }
     lv_obj_t *grid = box(g.page);
     lv_obj_set_width(grid, lv_pct(100));
     flex_col(grid, 12);
@@ -520,8 +524,12 @@ void core_grid(lv_obj_t *parent, bool cpu)
 
 void render_hardware_detail()
 {
-    ldesk_sysinfo_read(&g.sys);
     back_chip(g.page);
+    if (!sys_ready())
+    {
+        label(card(g.page), T("settings.common.loading"), font_body(), col_dim());
+        return;
+    }
 
     if (g.detail == Detail::Cpu)
     {
@@ -692,10 +700,23 @@ void render_hardware_detail()
     }
 }
 
+void refresh_hw_apply();
+
+/**
+ * @brief 后台读取系统信息后刷新硬件页
+ */
 void refresh_hw()
 {
     if (g.current != Page::Hardware) return;
-    ldesk_sysinfo_read(&g.sys);
+    sys_load_async(refresh_hw_apply);
+}
+
+/**
+ * @brief 用已加载的系统信息刷新硬件页的实时数据
+ */
+void refresh_hw_apply()
+{
+    if (g.current != Page::Hardware) return;
     const uint64_t ram_total = g.sys.mem_total_kb;
     const uint64_t ram_used = g.sys.mem_total_kb > g.sys.mem_available_kb
                                   ? g.sys.mem_total_kb - g.sys.mem_available_kb

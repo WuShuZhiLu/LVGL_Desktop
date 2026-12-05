@@ -158,7 +158,7 @@ runtime(app-host) ──▶ ipc + compositor + app-sdk
 | `display/drm` | 已有;双 dumb buffer + page flip,失败回退 `SetCrtc`;需要显式 libdrm |
 | `display/fbdev` | 已有:`/dev/fb0` + pan 双缓冲/单缓冲,无 libdrm 依赖 |
 | `app/` | 已有注册表 + `IAppRuntime` + `InProcessRuntime` |
-| `ipc/protocol.h` | 已有协议结构定义与尺寸断言;传输实现属 M4 |
+| `ipc/protocol` | 仅设计稿(见 PROTOCOL.md),代码未实现,属 M4 |
 | `compositor/surface` | 已有格式/stride/槽布局计算 |
 | `input/` | 已有:evdev 后端 + 归一化事件队列 + LVGL indev;旋转由 LVGL 处理 |
 | `compositor/surface` | 已有格式/stride/槽布局计算 |
@@ -357,6 +357,19 @@ void ldesk_app_deinit(void);   /* 可选,但强烈建议实现 */
 7. 切后台:`Suspend`;切前台:`Resume`;
 8. 退出:`Terminate` → 超时 `SIGTERM` → 超时 `SIGKILL`;
 9. 回收:`ldesk_app_deinit`、删容器、`dlclose`、关 fd。
+
+### 8.4 UI 线程与耗时操作
+
+UI 线程只做界面构建与刷新,不执行耗时操作:
+
+- 子进程(`nmcli` 等)、大图解码、系统信息采集、等待外部服务就绪,
+  一律放后台线程;
+- 页面先进入并给出占位,数据到齐后再刷新,不让用户原地等待;
+- 统一使用 `app-sdk/include/ldesk/async_task.h`:`async_run(work, apply)`,
+  `work` 在工作线程只产出纯数据,不访问 LVGL 对象与 UI 状态;
+  `apply` 在 UI 线程更新界面;
+- 用户已离开的页面不强制跳回,结果只更新数据;
+- 应用退出时调用 `async_cancel_all()`,未应用的结果直接丢弃。
 
 ## 9. 安全与隔离
 
@@ -567,6 +580,7 @@ ldesk 的差异点:**LVGL + 轻量自研 compositor + app-host + 应用包 + 低
 | ADR-011 | 配置用 include 组合 profile | 板级/面板差异不进入代码分支 |
 | ADR-012 | 不把 NNG/WebSocket 用于像素传输 | 延迟、拷贝、依赖都不合适;仅可作控制面/调试 |
 | ADR-013 | 显示后端显式配置 + fbdev 保底 | 开发者清楚设备能力;不做自动探测,simplicity 优先 |
+| ADR-014 | UI 线程不执行耗时操作 | 子进程、解码、系统信息采集放后台,界面不卡死;LVGL 非线程安全,结果回 UI 线程应用 |
 
 ## 17. 相关文档
 

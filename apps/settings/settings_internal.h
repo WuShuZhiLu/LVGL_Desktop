@@ -17,6 +17,7 @@
 #include <lvgl.h>
 
 #include <cstdint>
+#include <functional>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -40,6 +41,10 @@ constexpr int kPagePadX = 24;
 constexpr int kPagePadY = 18;
 constexpr int kPagePadBottom = 20;
 constexpr int kPageGap = 12;
+constexpr int kCompactHeaderH = 64;      ///< 紧凑布局页头高度
+constexpr int kCompactPadX = 14;         ///< 紧凑布局页边距
+constexpr int kCompactPadY = 12;
+constexpr int kCompactPadBottom = 18;
 
 enum class Page
 {
@@ -156,12 +161,15 @@ struct App
     bool connect_secure = false;
     bool has_mouse = false;
 
+    bool compact = false;                       ///< 小屏紧凑布局:无侧栏,分类入口页 + 带返回的页头
+    bool compact_home = true;                   ///< 紧凑布局停在分类入口页
     Page current = Page::Display;
     Detail detail = Detail::None;
     std::string lang;
     std::string wallpaper;
     std::string net_backend;
     std::string net_error;
+    bool net_stale = true;                      ///< 网络状态待重新加载
     int net_tab = 0;
     int display_w = 800;
     int display_h = 480;
@@ -172,6 +180,8 @@ struct App
     std::string display_backend;
 
     ldesk_sysinfo_t sys = {};
+    bool sys_loaded = false;                    ///< 系统信息已加载
+    bool sys_loading = false;                   ///< 系统信息加载中
     std::vector<Wallpaper> wallpapers;
     std::vector<Binding> bindings;
     NetworkState net;
@@ -253,6 +263,7 @@ void render_language();
 void render_hardware();
 void render_hardware_detail();
 void render_network();
+void net_async_reset();                           ///< 应用启动时复位网络后台任务状态
 void render_about();
 void render_debug();
 
@@ -261,6 +272,8 @@ void rebuild_all();
 void start_hw_timer();
 void hw_timer_cb(lv_timer_t *timer);
 void refresh_hw();
+bool sys_ready();                               ///< 系统信息未就绪时发起后台加载并返回 false
+void sys_load_async(std::function<void()> then); ///< 后台读取系统信息,完成后在 UI 线程调用 then
 void close_modal();
 void scan_wallpapers();
 

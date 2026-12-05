@@ -111,7 +111,11 @@ lv_obj_t *brand_mark(lv_obj_t *parent, int size)
 
 void render_about()
 {
-    ldesk_sysinfo_read(&g.sys);
+    if (!sys_ready())
+    {
+        label(card(g.page), T("settings.common.loading"), font_body(), col_dim());
+        return;
+    }
     lv_obj_t *merged = card(g.page);
     lv_obj_set_style_pad_all(merged, 0, 0);
     lv_obj_set_style_pad_bottom(merged, 6, 0);
