@@ -28,6 +28,9 @@ Format:
 
 - File manager header and row icons now follow the prototype ratios (button
   icons at 42%, row icons at 34 px), with matching row padding and gaps.
+- The input capture thread now runs at a low real-time priority to reduce
+  libinput event lag during heavy UI frames; removed the per-rebuild settings
+  root log line.
 
 ### Improved
 

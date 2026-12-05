@@ -14,6 +14,11 @@
 
 #include <cstring>
 
+#include <pthread.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
 namespace ldesk
 {
 
@@ -128,6 +133,17 @@ void InputRouter::stop_capture()
  */
 void InputRouter::capture_loop()
 {
+    /* Input must stay responsive while LVGL rasterizes a heavy frame.  A
+       low-priority RT class is enough for the short dispatch path; if the
+       process lacks RLIMIT_RTPRIO (e.g. host tests), fall back to nice -10. */
+    pthread_setname_np(pthread_self(), "ldesk-input");
+    struct sched_param param = {};
+    param.sched_priority = 10;
+    if (pthread_setschedparam(pthread_self(), SCHED_FIFO, &param) != 0)
+    {
+        setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -10);
+    }
+
     InputEvent events[64];
     while (m_capture_run.load())
     {

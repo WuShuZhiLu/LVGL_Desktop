@@ -1340,9 +1340,6 @@ void rebuild_all()
     lv_obj_update_layout(g.root);
     g.display_w = lv_obj_get_width(g.root);
     g.display_h = lv_obj_get_height(g.root);
-    fprintf(stderr, "settings: root=%dx%d display=%dx%d rotation=%d backend=%s\n",
-            g.display_w, g.display_h, g.phys_w, g.phys_h, g.rotation,
-            g.display_backend.c_str());
 
     render_page();
     update_header();
