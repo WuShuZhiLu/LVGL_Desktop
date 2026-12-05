@@ -125,4 +125,3 @@ Format:
 - SDK-less aarch64 build, qemu app-host diagnostics and the board handoff
   checklist.
 
-[v0.1.0]: 80a8a48

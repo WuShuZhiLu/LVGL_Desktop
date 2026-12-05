@@ -408,7 +408,7 @@ lv_obj_t *data_row(lv_obj_t *parent, const char *key, const std::string &value,
 {
     lv_obj_t *row = box(parent);
     lv_obj_set_width(row, lv_pct(100));
-    lv_obj_set_height(row, g.compact ? 40 : 31);
+    lv_obj_set_height(row, g.compact ? compact_px(31) : 31);
     lv_obj_set_style_border_width(row, 1, 0);
     lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_color(row, C(col_border()), 0);
