@@ -92,11 +92,13 @@ usr/lib/aarch64-linux-gnu/libdrm.a   (或 libdrm.so)
 | 库 | 版本 | 用途 |
 |---|---|---|
 | zlib | 1.3.1 | PNG/FreeType 基础 |
-| libpng | 1.6.44 | PNG 解码 |
-| libjpeg-turbo | 3.0.4 | JPEG（含 progressive）解码 |
+| libpng | 1.6.44 | PNG 解码（服务层与 LVGL `S:` 路径共用） |
+| libjpeg-turbo | 3.0.4 | JPEG（含 progressive）解码（服务层与 LVGL `S:` 路径共用） |
 | freetype | 2.13.3 | 全量 CJK 字体回退 |
 
 - libjpeg-turbo 通过 CMake `ExternalProject` 构建（其构建系统禁止 `add_subdirectory`）；
+- 应用图标原图在 `resources/icons/<app>.png`，执行 `python3 scripts/gen_app_icons.py`
+  生成 `apps/<app>/resources/icons/<边长>.png` 多档尺寸（48~256），桌面按图块尺寸选档；
 - 全量 CJK 字体在 `resources/fonts/NotoSansSC-Regular.ttf`，安装到
   `/opt/ldesk/fonts/`；缺失时 UI 仍用本地子集字体；
 - 输入后端固定为 libinput：运行时 `dlopen("/opt/ldesk/lib/libinput.so.10")`，
@@ -155,7 +157,7 @@ dist/ldesk-0.1.0-aarch64.tar.sha256
 
 ```text
 ldesk-0.1.0-aarch64/
-  install.sh / uninstall.sh   # 板机本地执行
+  install.sh / clean.sh / uninstall.sh   # 板机本地执行
   common.sh
   deploy.ini                             # 板机路径与策略
   files/
@@ -174,7 +176,9 @@ scp dist/ldesk-0.1.0-aarch64.tar <板机用户>@<BOARD_IP>:~/
 # 在板机上:
 tar -xf ~/ldesk-0.1.0-aarch64.tar -C ~/
 cd ~/ldesk-0.1.0-aarch64
-./install.sh          # 安装/更新覆盖;卸载用 ./uninstall.sh
+./install.sh          # 只安装包内新内容
+./clean.sh            # 清除之前版本的全部内容(应用数据保留);升级先 clean 再 install
+./uninstall.sh        # 卸载
 ```
 
 脚本检测到非 root 时会自动 `sudo` 重新执行;若板机没有 sudo,需手动切 root 后运行。

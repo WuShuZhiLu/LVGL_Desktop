@@ -55,10 +55,11 @@ cp "$ROOT/resources/libinput/quirks/"*.quirks "$PKG/files/share/libinput/"
 
 cp "$ROOT/scripts/package/common.sh" \
    "$ROOT/scripts/package/install.sh" \
+   "$ROOT/scripts/package/clean.sh" \
    "$ROOT/scripts/package/uninstall.sh" \
    "$ROOT/scripts/ppm2png.py" \
    "$PKG/"
-chmod +x "$PKG/common.sh" "$PKG/install.sh" "$PKG/uninstall.sh"
+chmod +x "$PKG/common.sh" "$PKG/install.sh" "$PKG/clean.sh" "$PKG/uninstall.sh"
 
 cp "$ROOT/deploy.ini" "$PKG/"
 cp "$ROOT/docs/HARDWARE_TEST.md" "$ROOT/docs/BUILD.md" "$PKG/docs/"
