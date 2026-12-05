@@ -8,6 +8,7 @@
 #include <ldesk/status.h>
 
 #include <csetjmp>
+#include <mutex>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -31,6 +32,9 @@ struct Cache
 };
 
 Cache g_cache;
+
+/* 解码可由多个线程发起,缓存与发布需要串行化;scale/cover 内部调用 decode,故可重入 */
+std::recursive_mutex g_decode_mutex;
 
 void rgba_to_bgra(const uint8_t *src, uint8_t *dst, size_t pixels)
 {
@@ -256,6 +260,7 @@ bool ends_with(const char *path, const char *suffix)
 extern "C" ldesk_status_t ldesk_image_cover(const char *path, int width,
                                            int height, ldesk_raw_image_t *out)
 {
+    const std::lock_guard<std::recursive_mutex> lock(g_decode_mutex);
     if (path == nullptr || out == nullptr || width <= 0 || height <= 0)
     {
         return LDESK_ERR_ARGUMENT;
@@ -316,6 +321,7 @@ extern "C" ldesk_status_t ldesk_image_cover(const char *path, int width,
 extern "C" ldesk_status_t ldesk_image_scale(const char *path, int width,
                                             int height, ldesk_raw_image_t *out)
 {
+    const std::lock_guard<std::recursive_mutex> lock(g_decode_mutex);
     if (path == nullptr || out == nullptr || width <= 0 || height <= 0)
     {
         return LDESK_ERR_ARGUMENT;
@@ -349,7 +355,8 @@ extern "C" ldesk_status_t ldesk_image_scale(const char *path, int width,
                 int x0 = (int)tx0;
                 int x1 = (int)tx1;
                 if (x1 >= src.w) x1 = src.w - 1;
-                double sum[4] = {0.0, 0.0, 0.0, 0.0};
+                double color[3] = {0.0, 0.0, 0.0};
+                double alpha = 0.0;
                 double total = 0.0;
                 for (int iy = y0; iy <= y1; iy++)
                 {
@@ -359,21 +366,21 @@ extern "C" ldesk_status_t ldesk_image_scale(const char *path, int width,
                         const double wx = (ix + 1 < tx1 ? ix + 1 : tx1) - (ix > tx0 ? ix : tx0);
                         const double weight = wx * wy;
                         const uint8_t *p = src.data + ((size_t)iy * src.w + ix) * 4;
-                        for (int c = 0; c < 4; c++)
+                        for (int c = 0; c < 3; c++)
                         {
-                            sum[c] += p[c] * weight;
+                            color[c] += p[c] * p[3] * weight;
                         }
+                        alpha += p[3] * weight;
                         total += weight;
                     }
                 }
                 uint8_t *dst = pixels.data() + ((size_t)y * dw + x) * 4;
-                const double alpha = sum[3] / total;
                 for (int c = 0; c < 3; c++)
                 {
                     /* 颜色按 alpha 加权,透明像素的颜色不参与 */
-                    dst[c] = sum[3] > 0.0 ? (uint8_t)(sum[c] * 255.0 / sum[3] + 0.5) : 0;
+                    dst[c] = alpha > 0.0 ? (uint8_t)(color[c] / alpha + 0.5) : 0;
                 }
-                dst[3] = (uint8_t)(alpha + 0.5);
+                dst[3] = (uint8_t)(alpha / total + 0.5);
             }
         }
         return publish(dw, dh, std::move(pixels), out);
@@ -387,6 +394,7 @@ extern "C" ldesk_status_t ldesk_image_scale(const char *path, int width,
 extern "C" ldesk_status_t ldesk_image_decode(const char *path,
                                              ldesk_raw_image_t *out)
 {
+    const std::lock_guard<std::recursive_mutex> lock(g_decode_mutex);
     if (path == nullptr || out == nullptr)
     {
         return LDESK_ERR_ARGUMENT;

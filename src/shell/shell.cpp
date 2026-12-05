@@ -143,12 +143,14 @@ const lv_image_dsc_t *app_icon_image(const AppInfo &app, int size)
         return found->second;
     }
     const std::string base = app.dir + "/" + app.icon;
-    int bucket = kIconSizes[sizeof(kIconSizes) / sizeof(kIconSizes[0]) - 1];
-    for (int candidate : kIconSizes)
+    const int count = (int)(sizeof(kIconSizes) / sizeof(kIconSizes[0]));
+    /* 取不小于图块的最小档;图块超过最大档时用最大档 */
+    int bucket = kIconSizes[0];
+    for (int idx = count - 1; idx >= 0; idx--)
     {
-        if (candidate >= size)
+        if (kIconSizes[idx] >= size)
         {
-            bucket = candidate;
+            bucket = kIconSizes[idx];
             break;
         }
     }
@@ -223,12 +225,6 @@ lv_obj_t *make_app_icon(lv_obj_t *parent, const AppInfo &app, bool show_label = 
 lv_color_t text_color()
 {
     return lv_color_hex(ldesk_theme_current()->text);
-}
-
-const lv_font_t *status_small_font()
-{
-    const lv_font_t *cjk = ldesk_app_font_cjk(16);
-    return cjk != nullptr ? cjk : &lv_font_montserrat_14;
 }
 
 void desktop_refresh();
@@ -586,11 +582,11 @@ lv_obj_t *shell_init(lv_obj_t *screen, AppManager *mgr, float scale,
     lv_obj_set_style_text_font(g_shell.clock, ldesk_ui_font(), 0);
     lv_obj_set_style_text_color(g_shell.clock, text_color(), 0);
 
+    /* 日期与时间同字体同颜色:两个标签行高一致,并排时基线自然对齐 */
     g_shell.date = lv_label_create(status_left);
     lv_label_set_text(g_shell.date, "");
-    lv_obj_set_style_text_font(g_shell.date, status_small_font(), 0);
-    lv_obj_set_style_text_color(
-        g_shell.date, lv_color_hex(ldesk_theme_current()->text_dim), 0);
+    lv_obj_set_style_text_font(g_shell.date, ldesk_ui_font(), 0);
+    lv_obj_set_style_text_color(g_shell.date, text_color(), 0);
 
     /* 右上角电池指示 */
     lv_obj_t *battery = lv_obj_create(g_shell.status);
