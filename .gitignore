@@ -1,6 +1,10 @@
 build*/
+sdk/
+sysroot/
 .cache/
 compile_commands.json
 *.o
 *.so
 *.a
+.tmp/
+dist/
