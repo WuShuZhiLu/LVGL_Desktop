@@ -1,9 +1,6 @@
 [submodule "third_party/lvgl"]
 	path = third_party/lvgl
 	url = https://github.com/lvgl/lvgl.git
-[submodule "third_party/libdrm"]
-	path = third_party/libdrm
-	url = https://gitlab.freedesktop.org/mesa/drm.git
 [submodule "third_party/zlog"]
 	path = third_party/zlog
 	url = https://github.com/HardySimpson/zlog.git
