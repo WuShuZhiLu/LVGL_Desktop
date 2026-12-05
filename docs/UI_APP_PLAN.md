@@ -103,7 +103,8 @@ Apps(HMI): settings / terminal / filemgr,走 app-sdk
 已换成 **zlib + libpng + libjpeg-turbo**，源码在 `third_party/`，静态链接：
 
 - 覆盖 baseline/progressive JPEG、常见 PNG；
-- `ldesk_image_decode/cover` 返回统一 `ldesk_status_t`；
+- `ldesk_image_decode/cover/scale` 返回统一 `ldesk_status_t`；LVGL `S:` 路径解码同样走
+  libpng/libjpeg-turbo（`LV_USE_LIBPNG`/`LV_USE_LIBJPEG_TURBO`）；
 - 尚未读取 EXIF Orientation；缩放/裁切仍在 CPU 上做；
 - 目前没有缩略图缓存，壁纸页/多次重建会重复解码。
 

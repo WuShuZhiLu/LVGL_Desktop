@@ -273,7 +273,7 @@ target_link_libraries(ldesk PRIVATE
 # 导出符号供插件 dlopen 解析
 target_link_options(ldesk PRIVATE -rdynamic)
 
-# ---- 图片解码(zlib/libpng/libjpeg-turbo,独立于 LVGL image decoder) ----
+# ---- 图片解码(zlib/libpng/libjpeg-turbo,LVGL "S:" 路径解码与服务层共用) ----
 set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 add_subdirectory(third_party/zlib EXCLUDE_FROM_ALL)
 
@@ -339,6 +339,10 @@ target_include_directories(ldesk_image SYSTEM PUBLIC
     ${CMAKE_CURRENT_BINARY_DIR}/third_party/libpng
 )
 target_link_libraries(ldesk_image PUBLIC ldesk_log png_static jpeg-static)
+
+# LVGL 内置 libpng/libjpeg-turbo 适配(src/libs/libpng、libjpeg_turbo)需要链接同一套库
+add_dependencies(lvgl ldesk_jpeg_turbo)
+target_link_libraries(lvgl PUBLIC png_static jpeg-static)
 
 # ---- 投屏守护进程:共享内存 -> MJPEG/HTTP ----
 add_executable(ldesk-cast src/cast/cast_main.cpp src/cast/frame_shm.cpp)

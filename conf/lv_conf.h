@@ -35,9 +35,11 @@
 #define LV_FS_STDIO_LETTER       'S'
 #define LV_FS_STDIO_PATH         ""
 
-#define LV_USE_PNG               1
-#define LV_USE_LODEPNG           1
-#define LV_USE_TJPGD             1
+/* 图片解码:LVGL "S:" 路径与服务层共用 libpng/libjpeg-turbo */
+#define LV_USE_LIBPNG           1
+#define LV_USE_LIBJPEG_TURBO    1
+#define LV_USE_LODEPNG          0
+#define LV_USE_TJPGD            0
 #define LV_USE_FREETYPE          1
 #define LV_FREETYPE_CACHE_FT_GLYPH_CNT 512
 #define LV_USE_EVDEV            0

@@ -20,7 +20,7 @@ HAL: DRM/KMS, evdev, ALSA, memfd
 
 ### P1 图片服务
 - [ ] `ldesk_image` API 改为 `ldesk_image_decode(path, RawImage*)`(返回纯数据)
-- [ ] PNG/JPG 解码继续用 lodepng/tjpgd,缓存由服务层管理
+- [ ] PNG/JPG 解码已统一为 libpng/libjpeg-turbo(LVGL `S:` 路径走内置适配),缓存由服务层管理
 - [ ] UI 层新增 `Image` 包装:RawImage → `lv_image_dsc_t`
 - [ ] Shell 图标/壁纸走 UI 包装,不再直接拿 descriptor
 
