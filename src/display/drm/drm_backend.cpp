@@ -9,10 +9,12 @@
 #include <ldesk/core/log.h>
 
 #include <cerrno>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <algorithm>
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/mman.h>
@@ -31,6 +33,78 @@ namespace
 void drm_fail(const char *what)
 {
     LDESK_LOGE("%s failed: %s", what, strerror(errno));
+}
+
+uint64_t now_us()
+{
+    using namespace std::chrono;
+    return (uint64_t)duration_cast<microseconds>(
+               steady_clock::now().time_since_epoch()).count();
+}
+
+/* Tile size for the 32-bit display rotation.  LVGL's generic fallback walks
+ * source columns and writes each destination row with a stride jump, which is
+ * cache-hostile at 800x480.  Rotating 16x16 tiles keeps both the source reads
+ * and the destination writes contiguous. */
+constexpr int kRotateTile = 16;
+
+bool rotate32_tiled(const uint8_t *src, uint8_t *dst, int32_t sw, int32_t sh,
+                    int32_t src_stride, int32_t dst_stride,
+                    lv_display_rotation_t rotation)
+{
+    if (rotation == LV_DISPLAY_ROTATION_180)
+    {
+        for (int32_t y = 0; y < sh; y++)
+        {
+            const uint32_t *s = reinterpret_cast<const uint32_t *>(
+                src + (size_t)y * src_stride);
+            uint32_t *d = reinterpret_cast<uint32_t *>(
+                dst + (size_t)(sh - 1 - y) * dst_stride);
+            for (int32_t x = 0; x < sw; x++) d[sw - 1 - x] = s[x];
+        }
+        return true;
+    }
+
+    if (rotation != LV_DISPLAY_ROTATION_90 &&
+        rotation != LV_DISPLAY_ROTATION_270)
+    {
+        return false;
+    }
+
+    uint32_t tile[kRotateTile][kRotateTile];
+    const bool clockwise = rotation == LV_DISPLAY_ROTATION_270;
+
+    for (int32_t ty = 0; ty < sh; ty += kRotateTile)
+    {
+        const int32_t th = std::min<int32_t>(kRotateTile, sh - ty);
+        for (int32_t tx = 0; tx < sw; tx += kRotateTile)
+        {
+            const int32_t tw = std::min<int32_t>(kRotateTile, sw - tx);
+            for (int32_t sy = 0; sy < th; sy++)
+            {
+                const uint32_t *s = reinterpret_cast<const uint32_t *>(
+                    src + (size_t)(ty + sy) * src_stride + (size_t)tx * 4U);
+                for (int32_t sx = 0; sx < tw; sx++)
+                {
+                    if (clockwise)
+                        tile[sx][th - 1 - sy] = s[sx];
+                    else
+                        tile[tw - 1 - sx][sy] = s[sx];
+                }
+            }
+
+            for (int32_t row = 0; row < tw; row++)
+            {
+                const int32_t dst_row = clockwise ? (tx + row)
+                                                  : (sw - tx - tw + row);
+                const int32_t dst_col = clockwise ? (sh - ty - th) : ty;
+                uint32_t *d = reinterpret_cast<uint32_t *>(
+                    dst + (size_t)dst_row * dst_stride + (size_t)dst_col * 4U);
+                memcpy(d, tile[row], (size_t)th * 4U);
+            }
+        }
+    }
+    return true;
 }
 
 } /* namespace */
@@ -80,9 +154,12 @@ bool DrmDisplayBackend::init(const ConfDisplay &conf)
 
     m_front = 0;
     m_back = 1;
+    const char *stats = getenv("LDESK_DRM_STATS");
+    m_stats_enabled = stats != nullptr && strcmp(stats, "1") == 0;
     LDESK_LOGI("%s %ux%u@%uHz crtc=%u stride=%u dpi=%d rotation=%d double-buffer",
                m_conn_name, m_mode.hdisplay, m_mode.vdisplay, m_mode.vrefresh,
                m_crtc_id, m_bufs[0].pitch, m_dpi, m_rotation);
+    if (m_stats_enabled) LDESK_LOGI("drm: stats enabled");
     return true;
 }
 
@@ -90,7 +167,7 @@ lv_display_t *DrmDisplayBackend::create_display()
 {
     if (m_bufs[m_back].map == nullptr) return nullptr;
 
-    const size_t draw_size = (size_t)m_width * m_height * 4 / 4;
+    const size_t draw_size = (size_t)m_width * m_height * 4;
     m_draw_buf = malloc(draw_size);
     if (m_draw_buf == nullptr)
     {
@@ -128,16 +205,23 @@ void DrmDisplayBackend::deinit()
     free(m_rot_buf);
     m_draw_buf = nullptr;
     m_rot_buf = nullptr;
+    m_rot_cap = 0;
     m_display = nullptr;
     m_front = 0;
     m_back = 1;
+    m_flip_pending = false;
+    m_page_flip = true;
+    m_page_flip_verified = false;
     m_frame_started = false;
+    m_damage_valid = false;
+    m_damage = {};
 }
 
 void DrmDisplayBackend::yield()
 {
     if (m_fd >= 0)
     {
+        wait_flip(300);
         if (drmDropMaster(m_fd) != 0)
         {
             LDESK_LOGW("drmDropMaster failed: %s", strerror(errno));
@@ -159,6 +243,7 @@ void DrmDisplayBackend::acquire()
 void DrmDisplayBackend::restore()
 {
     if (m_fd < 0 || m_bufs[m_front].fb_id == 0) return;
+    wait_flip(300);
     if (drmModeSetCrtc(m_fd, m_crtc_id, m_bufs[m_front].fb_id, 0, 0,
                        &m_conn_id, 1, &m_mode) != 0)
     {
@@ -379,44 +464,125 @@ void DrmDisplayBackend::on_page_flip(int, unsigned int, unsigned int,
     static_cast<DrmDisplayBackend *>(data)->m_flip_pending = false;
 }
 
-void DrmDisplayBackend::wait_flip()
+bool DrmDisplayBackend::wait_flip(int timeout_ms)
 {
-    if (!m_flip_pending) return;
+    if (!m_flip_pending) return true;
 
     struct pollfd pfd = {};
     pfd.fd = m_fd;
     pfd.events = POLLIN;
     while (m_flip_pending)
     {
-        const int ret = poll(&pfd, 1, 1000);
+        const int ret = poll(&pfd, 1, timeout_ms);
         if (ret < 0)
         {
             if (errno == EINTR) continue;
             drm_fail("poll page flip");
-            break;
+            return false;
         }
         if (ret == 0)
         {
-            LDESK_LOGW("page flip timeout, continuing");
-            break;
+            LDESK_LOGW("page flip timeout after %dms", timeout_ms);
+            return false;
         }
         if (drmHandleEvent(m_fd, &m_event_ctx) != 0)
         {
             drm_fail("handle drm event");
-            break;
+            return false;
         }
     }
+    return true;
+}
+
+bool DrmDisplayBackend::force_front_scanout()
+{
+    /* A pending flip may never have reached the panel.  Re-assert the front
+       buffer so the back buffer is safe to reuse, then fall back to SetCrtc
+       for the rest of the session. */
+    if (drmModeSetCrtc(m_fd, m_crtc_id, m_bufs[m_front].fb_id, 0, 0,
+                       &m_conn_id, 1, &m_mode) != 0)
+    {
+        drm_fail("set crtc (recover pending flip)");
+        return false;
+    }
     m_flip_pending = false;
+    m_page_flip = false;
+    return true;
 }
 
 void DrmDisplayBackend::present()
 {
+    const uint64_t present_start = m_stats_enabled ? now_us() : 0;
     Buffer &buf = m_bufs[m_back];
+    bool submitted = false;
 
-    /* 同步提交:某些 RK DSI 时序下 legacy page flip 返回成功但不切扫描缓冲,
-     * MVP 先用 SetCrtc 保证提交真正生效;双缓冲与帧首整帧拷贝保持不变。 */
-    if (drmModeSetCrtc(m_fd, m_crtc_id, buf.fb_id, 0, 0,
-                       &m_conn_id, 1, &m_mode) == 0)
+    if (m_page_flip)
+    {
+        if (drmModePageFlip(m_fd, m_crtc_id, buf.fb_id,
+                            DRM_MODE_PAGE_FLIP_EVENT, this) == 0)
+        {
+            m_flip_pending = true;
+            /* Verify the first flip actually reaches the CRTC.  Some RK DSI
+               configurations accept the ioctl without switching scanout.
+               Once verified, later flips stay asynchronous so rendering the
+               next frame overlaps the current scanout. */
+            if (!m_page_flip_verified)
+            {
+                if (wait_flip(300))
+                {
+                    drmModeCrtc *current = drmModeGetCrtc(m_fd, m_crtc_id);
+                    const uint32_t crtc_fb = current != nullptr
+                                                 ? current->buffer_id : 0;
+                    const bool switched = crtc_fb == buf.fb_id;
+                    if (current != nullptr) drmModeFreeCrtc(current);
+                    if (switched)
+                    {
+                        m_page_flip_verified = true;
+                        submitted = true;
+                        LDESK_LOGI("drm: page flip verified (fb=%u)", buf.fb_id);
+                    }
+                    else
+                    {
+                        LDESK_LOGW("drm: page flip did not switch (crtc fb=%u, "
+                                   "wanted %u), using SetCrtc",
+                                   crtc_fb, buf.fb_id);
+                        m_page_flip = false;
+                    }
+                }
+                else
+                {
+                    LDESK_LOGW("drm: page flip was not confirmed, using SetCrtc");
+                    m_page_flip = false;
+                }
+            }
+            else
+            {
+                submitted = true;
+            }
+        }
+        else
+        {
+            LDESK_LOGW("drm: page flip unavailable, using SetCrtc");
+            m_page_flip = false;
+        }
+    }
+
+    if (!submitted)
+    {
+        if (m_flip_pending && !force_front_scanout()) return;
+        if (drmModeSetCrtc(m_fd, m_crtc_id, buf.fb_id, 0, 0,
+                           &m_conn_id, 1, &m_mode) != 0)
+        {
+            drm_fail("set crtc");
+            /* The back buffer already holds this frame; do not copy the old
+               front damage over it on the next flush. */
+            m_damage_valid = false;
+            return;
+        }
+        submitted = true;
+    }
+
+    if (submitted)
     {
         std::swap(m_front, m_back);
         const int rotation_cw = (360 - m_rotation) % 360;
@@ -424,9 +590,38 @@ void DrmDisplayBackend::present()
                            m_width, m_height, (int)m_bufs[m_front].pitch,
                            rotation_cw);
     }
-    else
+
+    if (m_stats_enabled && submitted)
     {
-        drm_fail("set crtc");
+        const uint64_t now = now_us();
+        const uint64_t now_ms = now / 1000ULL;
+        if (m_stats_last_present_ms != 0)
+            m_stats_interval_ms += now_ms - m_stats_last_present_ms;
+        m_stats_last_present_ms = now_ms;
+        m_stats_present_us += now - present_start;
+        m_stats_frames++;
+        if (m_stats_frames >= 120)
+        {
+            const double secs = (double)m_stats_interval_ms / 1000.0;
+            const double frames = m_stats_frames > 1 ? m_stats_frames - 1 : 1;
+            const double fps = secs > 0.0 ? frames / secs : 0.0;
+            const double frame_ms = secs > 0.0 ? secs * 1000.0 / frames : 0.0;
+            const double flush_ms = m_stats_flush_calls > 0
+                ? (double)m_stats_flush_us / (1000.0 * m_stats_flush_calls) : 0.0;
+            const double present_ms = (double)m_stats_present_us /
+                                      (1000.0 * m_stats_frames);
+            LDESK_LOGI("drm: stats fps=%.1f frame=%.2fms flush=%.2fms/%llu "
+                       "present=%.2fms flip=%d",
+                       fps, frame_ms, flush_ms,
+                       (unsigned long long)m_stats_flush_calls, present_ms,
+                       m_page_flip ? 1 : 0);
+            m_stats_frames = 0;
+            m_stats_interval_ms = 0;
+            m_stats_last_present_ms = 0;
+            m_stats_flush_us = 0;
+            m_stats_flush_calls = 0;
+            m_stats_present_us = 0;
+        }
     }
 }
 
@@ -442,60 +637,130 @@ void DrmDisplayBackend::flush(lv_display_t *disp, const lv_area_t *area,
 {
     if (!m_frame_started)
     {
-        /* 等上一帧 flip 完成,再把 front 整帧复制到 back,
-         * 之后只叠加 LVGL 的脏区域,避免 back buffer 残留旧数据 */
-        wait_flip();
+        /* 等上一帧 flip 完成,再把上一帧的脏区域从 front 同步到 back。
+           LVGL 只重绘脏区,整帧 memcpy 会白白复制 1.5MB/帧。
+           present() 在验证成功后不再阻塞,这里等待同时把渲染与扫描错开。 */
+        if (!wait_flip(500))
+        {
+            LDESK_LOGW("drm: pending flip stuck, recovering with SetCrtc");
+            force_front_scanout();
+        }
         const Buffer &front = m_bufs[m_front];
-        const Buffer &back = m_bufs[m_back];
-        memcpy(back.map, front.map, back.size);
+        Buffer &back = m_bufs[m_back];
+        if (m_damage_valid)
+        {
+            int32_t x1 = std::max<int32_t>(m_damage.x1, 0);
+            int32_t y1 = std::max<int32_t>(m_damage.y1, 0);
+            int32_t x2 = std::min<int32_t>(m_damage.x2, m_width - 1);
+            int32_t y2 = std::min<int32_t>(m_damage.y2, m_height - 1);
+            if (x1 <= x2 && y1 <= y2)
+            {
+                const size_t row_bytes = (size_t)(x2 - x1 + 1) * 4U;
+                for (int32_t y = y1; y <= y2; y++)
+                {
+                    memcpy(static_cast<uint8_t *>(back.map) +
+                               (size_t)y * back.pitch + (size_t)x1 * 4U,
+                           static_cast<const uint8_t *>(front.map) +
+                               (size_t)y * front.pitch + (size_t)x1 * 4U,
+                           row_bytes);
+                }
+            }
+        }
+        m_damage_valid = false;
         m_frame_started = true;
     }
 
+    const uint64_t flush_start = m_stats_enabled ? now_us() : 0;
     const lv_display_rotation_t rot = lv_display_get_rotation(disp);
+    const lv_color_format_t fmt = lv_display_get_color_format(disp);
     int32_t w = lv_area_get_width(area);
     int32_t h = lv_area_get_height(area);
-    const uint32_t px = lv_color_format_get_size(lv_display_get_color_format(disp));
-    const uint32_t src_stride = lv_draw_buf_width_to_stride(
-        w, lv_display_get_color_format(disp));
+    const uint32_t px = lv_color_format_get_size(fmt);
+    const uint32_t src_stride = lv_draw_buf_width_to_stride(w, fmt);
 
+    lv_area_t physical_area = *area;
     if (rot != LV_DISPLAY_ROTATION_0)
     {
-        const size_t size = (size_t)w * h * px;
-        void *rotated = realloc(m_rot_buf, size);
-        if (rotated == nullptr)
-        {
-            LDESK_LOGE("alloc rotation buffer failed");
-            lv_display_flush_ready(disp);
-            return;
-        }
-        m_rot_buf = rotated;
-        const uint32_t dst_stride = lv_draw_buf_width_to_stride(
-            h, lv_display_get_color_format(disp));
-        lv_draw_sw_rotate(px_map, m_rot_buf, w, h, src_stride, dst_stride,
-                          rot, lv_display_get_color_format(disp));
-        px_map = static_cast<uint8_t *>(m_rot_buf);
-        lv_area_t dst = *area;
-        lv_display_rotate_area(disp, &dst);
-        area = &dst;
-        const int32_t tmp = w;
-        w = h;
-        h = tmp;
+        lv_display_rotate_area(disp, &physical_area);
+        area = &physical_area;
     }
 
     const Buffer &buf = m_bufs[m_back];
-    const uint32_t row_bytes = (uint32_t)w * px;
-    for (int32_t row = 0; row < h; row++)
+    bool written = false;
+    if (rot != LV_DISPLAY_ROTATION_0)
     {
-        uint8_t *dst = static_cast<uint8_t *>(buf.map) +
-                       (uint32_t)(area->y1 + row) * buf.pitch +
-                       (uint32_t)area->x1 * px;
-        memcpy(dst, px_map + (uint32_t)row * row_bytes, row_bytes);
+        /* Rotate straight into the back buffer: the old path rotated into a
+           temporary and then copied the same pixels again. */
+        const bool fast32 = fmt == LV_COLOR_FORMAT_ARGB8888 ||
+                            fmt == LV_COLOR_FORMAT_XRGB8888;
+        if (fast32)
+        {
+            uint8_t *dst = static_cast<uint8_t *>(buf.map) +
+                           (size_t)area->y1 * buf.pitch +
+                           (size_t)area->x1 * 4U;
+            written = rotate32_tiled(px_map, dst, w, h,
+                                     (int32_t)src_stride, (int32_t)buf.pitch,
+                                     rot);
+        }
+        if (!written)
+        {
+            const size_t size = (size_t)w * h * px;
+            if (size > m_rot_cap)
+            {
+                void *rotated = realloc(m_rot_buf, size);
+                if (rotated == nullptr)
+                {
+                    LDESK_LOGE("alloc rotation buffer failed");
+                    lv_display_flush_ready(disp);
+                    return;
+                }
+                m_rot_buf = rotated;
+                m_rot_cap = size;
+            }
+            const uint32_t dst_stride = lv_draw_buf_width_to_stride(h, fmt);
+            lv_draw_sw_rotate(px_map, m_rot_buf, w, h, src_stride, dst_stride,
+                              rot, fmt);
+            px_map = static_cast<uint8_t *>(m_rot_buf);
+            const int32_t tmp = w;
+            w = h;
+            h = tmp;
+        }
+    }
+
+    if (!written)
+    {
+        const uint32_t row_bytes = (uint32_t)w * px;
+        for (int32_t row = 0; row < h; row++)
+        {
+            uint8_t *dst = static_cast<uint8_t *>(buf.map) +
+                           (uint32_t)(area->y1 + row) * buf.pitch +
+                           (uint32_t)area->x1 * px;
+            memcpy(dst, px_map + (uint32_t)row * row_bytes, row_bytes);
+        }
+    }
+
+    if (!m_damage_valid)
+    {
+        m_damage = *area;
+        m_damage_valid = true;
+    }
+    else
+    {
+        m_damage.x1 = std::min(m_damage.x1, area->x1);
+        m_damage.y1 = std::min(m_damage.y1, area->y1);
+        m_damage.x2 = std::max(m_damage.x2, area->x2);
+        m_damage.y2 = std::max(m_damage.y2, area->y2);
     }
 
     if (lv_display_flush_is_last(disp))
     {
         present();
         m_frame_started = false;
+    }
+    if (m_stats_enabled)
+    {
+        m_stats_flush_us += now_us() - flush_start;
+        m_stats_flush_calls++;
     }
     lv_display_flush_ready(disp);
 }

@@ -8,6 +8,8 @@
 
 #include <ldesk/display/display_backend.h>
 
+#include <cstdint>
+
 extern "C" {
 #include <xf86drm.h>
 #include <xf86drmMode.h>
@@ -51,7 +53,8 @@ private:
     bool select_connector(const ConfDisplay &conf);
     bool alloc_buffer(Buffer &buf);
     void destroy_buffer(Buffer &buf);
-    void wait_flip();
+    bool wait_flip(int timeout_ms = 1000);
+    bool force_front_scanout();
     void present();
     void flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map);
     static void on_page_flip(int fd, unsigned int frame, unsigned int sec,
@@ -67,7 +70,18 @@ private:
     int m_back = 1;
     bool m_flip_pending = false;
     bool m_page_flip = true;
+    bool m_page_flip_verified = false;
     bool m_frame_started = false;
+    bool m_damage_valid = false;
+    lv_area_t m_damage = {};
+
+    bool m_stats_enabled = false;
+    uint64_t m_stats_last_present_ms = 0;
+    uint64_t m_stats_interval_ms = 0;
+    uint64_t m_stats_flush_us = 0;
+    uint64_t m_stats_flush_calls = 0;
+    uint64_t m_stats_present_us = 0;
+    uint32_t m_stats_frames = 0;
 
     int m_width = 0;
     int m_height = 0;
@@ -80,6 +94,7 @@ private:
     lv_display_t *m_display = nullptr;
     void *m_draw_buf = nullptr;
     void *m_rot_buf = nullptr;
+    size_t m_rot_cap = 0;
 };
 
 } /* namespace ldesk */

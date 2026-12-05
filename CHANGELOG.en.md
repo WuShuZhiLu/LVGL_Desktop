@@ -36,6 +36,14 @@ Format:
 
 - Settings font tiers: compact 31/19/17/13, wide 28/18/16/13, and a denser
   22/14/11 set for 7″ pointer layouts.
+- DRM rendering path: sync only the previous frame's damage box instead of a
+  full-frame copy, and give LVGL a full-screen draw buffer. Page flip is
+  verified on the first frame and then runs asynchronously, with a SetCrtc
+  fallback.
+- 32-bit display rotation now uses 16×16 tiles and writes straight into the
+  scanout buffer, removing a second full-frame copy.
+- Optional `LDESK_DRM_STATS=1` logs fps, frame time, flush time and present time
+  every 120 frames for board profiling.
 
 ### Other
 
