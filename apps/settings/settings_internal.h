@@ -41,12 +41,16 @@ constexpr int kPagePadX = 24;
 constexpr int kPagePadY = 18;
 constexpr int kPagePadBottom = 20;
 constexpr int kPageGap = 12;
-/* Compact (3.5") layout is the prototype metrics scaled by 1.15. */
-constexpr float kCompactScale = 1.15f;
-constexpr int kCompactHeaderH = 74;
-constexpr int kCompactPadX = 16;
-constexpr int kCompactPadY = 14;
-constexpr int kCompactPadBottom = 21;
+/* Compact (3.5") layout is the prototype metrics scaled by 1.2. */
+constexpr float kCompactScale = 1.2f;
+constexpr int compact_px(int px)
+{
+    return (int)(px * kCompactScale + 0.5f);
+}
+constexpr int kCompactHeaderH = compact_px(64);
+constexpr int kCompactPadX = compact_px(14);
+constexpr int kCompactPadY = compact_px(12);
+constexpr int kCompactPadBottom = compact_px(18);
 
 enum class Page
 {

@@ -18,7 +18,7 @@ Format:
 
 ### Added
 
-- Land the Settings compact layout at 1.15× (fonts, row heights, cards, icons);
+- Land the Settings compact layout at 1.2× (fonts, row heights, cards, icons);
   7″ touch, 7″ pointer and wide screens now use distinct sidebar, header and
   page-padding tiers.
 - The large-screen Shell desktop now uses a left app rail, a large clock and a
@@ -31,8 +31,13 @@ Format:
 
 ### Improved
 
-- Settings font tiers: compact 30/18/16/13, wide 28/18/16/13, and a denser
+- Settings font tiers: compact 31/19/17/13, wide 28/18/16/13, and a denser
   22/14/11 set for 7″ pointer layouts.
+
+### Other
+
+- Versioning: desktop 0.2.0; app versions are independent — Settings 0.2.0,
+  Files 0.1.1, Terminal 0.1.0 (no content change, no version bump).
 
 ## v0.1.0 - 2026-12-05
 
