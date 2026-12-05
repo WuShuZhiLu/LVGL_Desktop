@@ -33,24 +33,27 @@ def collect(paths, extra=''):
     return sorted(chars, key=ord)
 
 
-def render(font, ch, ascent, line_height, base_line):
-    bbox = font.getbbox(ch, stroke_width=STROKE)
-    x0, y0, x1, y1 = bbox
+def render(font, ch, line_height, base_line):
+    """字形边界以基线为基准(anchor='ls')。
+
+    CJK 字体的顶线 ascender 与 getmetrics() 的 ascent 不是同一个值,
+    以顶线取边界会让中文整体下沉;LVGL 的 ofs_y 是字形底边到基线的距离。
+    """
+    x0, y0, x1, y1 = font.getbbox(ch, stroke_width=STROKE, anchor='ls')
     w, h = max(0, x1 - x0), max(0, y1 - y0)
     adv = int(round(font.getlength(ch) * 16))
     if w == 0 or h == 0:
         return b'', 0, 0, 0, 0, adv
     im = Image.new('L', (w, h), 0)
     ImageDraw.Draw(im).text((-x0, -y0), ch, font=font, fill=255,
-                            stroke_width=STROKE, stroke_fill=255)
+                            stroke_width=STROKE, stroke_fill=255, anchor='ls')
     px = im.tobytes()
     out = bytearray()
     for i in range(0, len(px), 2):
         hi = (px[i] * 15 + 127) // 255
         lo = (px[i + 1] * 15 + 127) // 255 if i + 1 < len(px) else 0
         out.append((hi << 4) | lo)
-    ofs_y = line_height - base_line - h - y0
-    return bytes(out), w, h, x0, ofs_y, adv
+    return bytes(out), w, h, x0, -y1, adv
 
 
 def c_array(name, data, per_line=16):
@@ -94,7 +97,7 @@ def main():
     bitmaps = bytearray()
     descs = [(0, 0, 0, 0, 0, 0)]
     for ch in chars:
-        bm, w, h, ox, oy, adv = render(font, ch, ascent, line_height, base_line)
+        bm, w, h, ox, oy, adv = render(font, ch, line_height, base_line)
         descs.append((len(bitmaps), adv, w, h, ox, oy))
         bitmaps += bm
 
