@@ -1,0 +1,138 @@
+# 实机验证(当前板)
+
+只保留当前 RK3588S / DSI 480x800 需要做的几件事。
+
+## 1. 打包并拷过去
+
+宿主机:
+
+```bash
+./scripts/pack.sh
+scp dist/ldesk-0.1.0-aarch64.tar <用户>@<板机>:~/
+```
+
+板机(普通用户即可,脚本自动 sudo):
+
+```bash
+tar -xf ~/ldesk-0.1.0-aarch64.tar -C ~/
+cd ~/ldesk-0.1.0-aarch64
+./install.sh
+```
+
+更新也是 `./install.sh`(整目录覆盖),卸载用 `./uninstall.sh`。
+
+## 2. 确认配置
+
+`/etc/ldesk/ldesk.ini`:
+
+```ini
+[display]
+backend  = drm
+device   = DSI-1
+width    = 480
+height   = 800
+rotation = 90
+```
+
+如果这里写错,启动会直接报 connector 或 mode 不匹配,不会猜。
+
+## 3. 启动
+
+```bash
+sudo systemctl stop getty@tty1
+sudo ldesk /etc/ldesk/ldesk.ini
+```
+
+日志里应看到:
+
+```text
+app found: settings (Settings) v0.1.0 abi=1
+app launched (process) pid=... 800x480 slots=2
+enter main loop
+```
+
+## 4. 只测这几项
+
+| 项 | 预期 |
+|---|---|
+| 任务栏/时钟 | 显示正常,时钟刷新 |
+| Dock | 只显示应用图标,不显示名字;宽度约为屏宽 42% |
+| 点启动器 → Settings | 全屏两栏设置出现 |
+| 7 个分类 | 显示/主题/壁纸/语言/硬件/网络/关于;nm 后端才有网络 |
+| 切主题/语言/壁纸 | 立即预览,退出设置后桌面生效并保留 |
+| 杀 app-host | Shell 存活,日志显示重启 1/3 |
+| 分辨率 | 逻辑 800x480,物理 480x800 已旋转,不是只显示一角 |
+
+## 5. Settings 专项
+
+先把背光设备写进 `/etc/ldesk/ldesk.ini`:
+
+```ini
+[backlight]
+device = /sys/class/backlight/<板机实际节点>
+```
+
+逐项核对:
+
+- **显示**: 亮度滑杆写入 `brightness`;物理 480×800 / 逻辑 800×480;连接器 DSI-1;后端 DRM / KMS。
+- **触摸手势**: 左/右边缘向内滑动跟手返回（详情页/弹窗逐层返回，根页面退出）；底部上滑回桌面；短拖回弹；边缘竖向拖动优先滚动列表。三个应用使用同一套手势。
+- **鼠标**: 无鼠标时不显示 `−`/`×`;接入鼠标后移动到右上角才出现。
+- **壁纸尺寸**: 任意比例壁纸按 cover 缩放并居中裁切,不能只取左上角。
+- **硬件**: CPU 每核来自 `/proc/stat`;GPU 总占用/频率来自 devfreq;NPU 每核仅在
+  `/sys/kernel/debug/rknpu/load` 可读时出现;温度只列 `/sys/class/thermal` 实际热区;
+  不可用字段显示 `—`,不能出现编造值。
+- **内存/Swap**: 一张卡合并 RAM+Swap;Swap 关闭时应显示“Swap 未启用”。
+- **存储**: 默认只显示挂载在 `/` 的 rootfs;“全部存储”打开完整块设备列表;
+  容量来自 statvfs,未挂载设备显示 `—`。
+- **网络**: `backend=nm` 才能看到;扫描/连接/断开/忘记;`忘记` 必须二次确认;
+  连接密码只能通过 stdin 传给 `nmcli --ask`,不得出现在 argv 或日志:
+  `ps -ef | grep nmcli` 和 `journalctl` 里都不应出现密码。
+- **关于**: OS/内核/架构/SoC/板型/内存来自 os-release、uname、设备树、meminfo;
+  读不到时显示 `—`。SoC 不能硬编码 RK3588S。
+
+## 6. 文件管理专项
+
+3.5″ 触摸应自动是手机布局：头部 72px 目标、行高 84px、正文 28px，位置在抽屉里，
+预览占满整屏，右下角 FAB 新建。接上鼠标/键盘后仍保持紧凑布局，但右上角可出现
+`−`/`×`。
+
+- **位置**: 默认只有 `/home` 和系统根；“位置 / 系统 / 收藏”顺序固定。
+  不自动塞 Documents/Pictures/Downloads 快捷方式；`/media`、`/run/media`
+  下的 U 盘/SD 卡插入后才出现在“设备”。
+- **收藏**: 在用户路径打开“更多 → 收藏当前路径”，应出现在抽屉最底部；
+  再进一次可取消。`/home` 和 `/` 不能收藏，也不能混进收藏区。重启应用后收藏仍在
+  `/var/lib/ldesk/settings.ini`。
+- **新建**: FAB 或 `+` 只有一个新建入口，里面是“新建文件夹 / 新建文件”。
+  输入 `abc` 得到 `abc`，输入 `a.txt` 得到 `a.txt`；不自动补后缀。
+  无后缀文件预览显示“无法预览”，`.txt` 可显示文本。
+- **预览**: 图片按 cover 居中裁切；文本大段可滚动；`<`/`>` 切换同目录文件；
+  Esc 关闭；Enter 目前只提示无法外部打开（还没有按类型启动应用的 open-with）。
+- **操作**: 重命名、删除需二次确认；删除后列表与预览同步；刷新不丢当前位置。
+- **Root**: 抽屉底部开启需确认，顶部出现 ROOT；关闭后若当前不在用户目录，
+  应回到 `/home`，不留下 root 路径的 history。
+- **输入后端**: 日志应出现 `input: libinput loaded (libinput.so.10)` 和
+  `input: libinput ready`。失败时看上一条 `dlopen/dlerror` 或 `no usable devices`。
+- **libinput quirks**: 安装后 `/usr/share/libinput` 应有 39 个 `*.quirks`；
+  启动日志不应再出现 `failed to find data files`。
+- **触摸抬起**: 松手不应打印 `Invalid event type LIBINPUT_EVENT_TOUCH_UP`，
+  也不应出现 `input raw ... x=0 y=0 pressed=0`；否则说明触摸抬起坐标缓存没有生效。
+- **应用崩溃**: `ldesk-app-host` 会打印 `fatal signal ...`、`fault address`、
+  `pc: 模块+0x偏移` 和 backtrace；把这些行一起发回，可在构建机用
+  `addr2line -e build/apps/<app>/lib<app>.so 0x偏移` 定位。
+- **手势**: Files / Settings / Terminal 都是同一套跟手手势：左/右边缘向内滑返回，底部上滑回桌面，短拖回弹；边缘起手的竖向拖动只滚动，不触发返回。Settings 先关弹窗/详情，Terminal 先关 About/键盘。
+- **中英/深浅**: 切换语言和主题后进入文件管理，不应有截断、空白方块或错位。
+
+## 6.1 应用版本
+
+- 设置：侧栏标题旁的 `ⓘ` 显示“设置 v0.1.0”；设置→关于页显示 ldesk 系统版本。
+  两者可以不同，不要混用。
+- 终端 / 文件管理：头部 `ⓘ` 显示各自的应用名和版本。
+- 终端输出区不应出现 `ldesk terminal 0.1.0` 之类的启动版本行。
+
+## 7. 失败时
+
+- 只显示一小块:说明 mode 不是 480x800。用 `modetest -c` 查 connector 名和 mode,确认 `device/width/height` 完全一致。
+- 触摸不对:先在 800×480 逻辑坐标下校准,再调 `[input] touch_swap_xy / touch_invert_x / touch_invert_y`。
+- 应用不启动:看日志里 `runtime_abi` 和 `entry`。
+
+把日志和 `modetest -c` 输出发我即可。
