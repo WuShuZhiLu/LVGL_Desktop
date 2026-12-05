@@ -48,8 +48,14 @@ sudo ldesk /etc/ldesk/ldesk.ini
 ```text
 app found: settings (Settings) v0.2.0 abi=1
 app launched (process) pid=... 800x480 slots=2
+input: capture thread SCHED_FIFO priority 10
+drm: page flip verified (fb=...)
 enter main loop
 ```
+
+如果看到 `SCHED_FIFO unavailable ... using nice -10`，说明进程没有实时调度权限；
+如果看到 `page flip did not switch` / `page flip was not confirmed`，说明已回退
+`SetCrtc`，这两行都要一起发回。
 
 ## 4. 只测这几项
 
