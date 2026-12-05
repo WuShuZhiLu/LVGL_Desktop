@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ldesk · 终端原型</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="stage">
+  <section class="artifact">
+    <header class="artifact-head">
+      <div class="artifact-id">
+        <span class="artifact-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2" fill="currentColor"/><rect x="13" y="3" width="8" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="13" width="8" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="13" y="13" width="8" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+        </span>
+        <div>
+          <p class="artifact-kicker">ldesk / interface prototype</p>
+          <h1>终端 · Terminal</h1>
+        </div>
+      </div>
+      <div class="artifact-meta">
+        <span class="artifact-chip" id="sizeChip">800 × 480</span>
+        <a class="quiet-link" id="soloLink" href="?solo=1">纯屏幕 ↗</a>
+      </div>
+    </header>
+
+    <div class="artifact-body">
+      <div class="device-wrap" id="deviceWrap">
+        <div class="device-label">
+          <span><i class="live-dot"></i> <span id="deviceName">DSI-1 · 480 × 800 · 90°</span></span>
+          <span id="deviceLogical">logical 800 × 480 · 3.5″</span>
+        </div>
+        <div class="device" id="device">
+          <div class="screen" id="screen" role="application" tabindex="0"
+               aria-label="ldesk terminal screen"
+               data-preset="small" data-theme="dark" data-lang="zh"></div>
+        </div>
+        <p class="metric-line" id="metricLine">28 px 正文 · 20 px 等宽 · 72 px 目标 · 64 px 输入行</p>
+      </div>
+
+      <aside class="panel" aria-label="原型控制">
+        <div class="panel-head">
+          <div>
+            <p class="panel-kicker">prototype controls</p>
+            <h2>试一试</h2>
+          </div>
+          <button class="panel-reset" type="button" id="resetBtn" title="重置原型">↺</button>
+        </div>
+
+        <section class="control-group">
+          <h3>屏幕与输入</h3>
+          <div class="device-options" id="presetOptions">
+            <button type="button" data-preset="small" aria-pressed="true">
+              <span class="device-name">3.5″ 触摸</span>
+              <span class="device-spec">800 × 480 · 267 ppi</span>
+            </button>
+            <button type="button" data-preset="pad">
+              <span class="device-name">7″ 触摸</span>
+              <span class="device-spec">800 × 600 · 143 ppi</span>
+            </button>
+            <button type="button" data-preset="desk">
+              <span class="device-name">7″ 键鼠</span>
+              <span class="device-spec">800 × 600 · 143 ppi</span>
+            </button>
+            <button type="button" data-preset="wide">
+              <span class="device-name">7″ 宽屏键鼠</span>
+              <span class="device-spec">1280 × 800 · 216 ppi</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="control-group">
+          <h3>主题与语言</h3>
+          <div class="segmented" id="themeOptions">
+            <button type="button" data-theme="dark" aria-pressed="true">深色</button>
+            <button type="button" data-theme="light">浅色</button>
+          </div>
+          <div class="segmented" id="langOptions">
+            <button type="button" data-lang="zh" aria-pressed="true">中文</button>
+            <button type="button" data-lang="en">English</button>
+          </div>
+        </section>
+
+        <section class="control-group">
+          <h3>键盘</h3>
+          <label class="switch-row">
+            <span>屏幕键盘</span>
+            <input type="checkbox" id="kbdToggle">
+            <span class="switch" aria-hidden="true"></span>
+          </label>
+          <p class="hint">3.5″ 触摸点输入框自动弹出；键鼠预设默认使用物理键盘。</p>
+        </section>
+
+        <section class="control-group">
+          <h3>交互提示</h3>
+          <ul class="notes">
+            <li>按回车或点“运行”执行；支持 <code>echo</code>、<code>pwd</code>、<code>ls</code>、<code>cd</code>、<code>clear</code>。</li>
+            <li>最多 4 个标签，标签内 <b>×</b> 关闭。</li>
+            <li>键鼠预设把指针移到右上角，出现 <b>−</b>/<b>×</b>。</li>
+          </ul>
+        </section>
+
+        <p class="panel-foot">这是设计参考，不是生产界面。生产实现见 <code>apps/terminal/terminal.cpp</code>。</p>
+      </aside>
+    </div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

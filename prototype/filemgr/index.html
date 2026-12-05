@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ldesk · 文件管理原型</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="stage">
+  <section class="artifact" id="artifact">
+    <header class="artifact-head">
+      <div class="artifact-id">
+        <span class="artifact-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2" fill="currentColor"/><rect x="13" y="3" width="8" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="13" width="8" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="13" y="13" width="8" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+        </span>
+        <div>
+          <p class="artifact-kicker">ldesk / interface prototype</p>
+          <h1>文件管理 · Files</h1>
+        </div>
+      </div>
+      <div class="artifact-meta">
+        <span class="artifact-chip" id="sizeChip">800 × 480</span>
+        <a class="quiet-link" id="soloLink" href="?solo=1">纯屏幕 ↗</a>
+      </div>
+    </header>
+
+    <div class="artifact-body">
+      <div class="device-wrap" id="deviceWrap">
+        <div class="device-label">
+          <span><i class="live-dot"></i> <span id="deviceName">DSI-1 · 480 × 800 · 90°</span></span>
+          <span id="deviceLogical">logical 800 × 480 · 3.5″</span>
+        </div>
+        <div class="device" id="device">
+          <div class="screen" id="screen" role="application" tabindex="0" aria-label="ldesk file manager screen" data-theme="dark" data-lang="zh" data-mode="compact" data-preset="small">
+            <div class="app" id="app"></div>
+            <div class="overlay-root" id="overlayRoot"></div>
+            <div class="toast" id="toast" role="status" aria-live="polite"></div>
+          </div>
+        </div>
+        <p class="metric-line" id="metricLine"></p>
+      </div>
+
+      <aside class="panel" aria-label="原型控制">
+        <div class="panel-head">
+          <div>
+            <p class="panel-kicker">prototype controls</p>
+            <h2>试一试</h2>
+          </div>
+          <button class="panel-reset" type="button" id="resetBtn" title="重置原型">↺</button>
+        </div>
+
+        <section class="control-group">
+          <h3>屏幕与输入</h3>
+          <div class="device-options" id="presetOptions">
+            <button type="button" data-preset="small" aria-pressed="true">
+              <span class="device-name">3.5″ 触摸</span>
+              <span class="device-spec">800 × 480 · 267 ppi</span>
+            </button>
+            <button type="button" data-preset="pad">
+              <span class="device-name">7″ 触摸</span>
+              <span class="device-spec">800 × 600 · 143 ppi</span>
+            </button>
+            <button type="button" data-preset="desk">
+              <span class="device-name">7″ 键鼠</span>
+              <span class="device-spec">800 × 600 · 143 ppi</span>
+            </button>
+            <button type="button" data-preset="wide">
+              <span class="device-name">7″ 宽屏键鼠</span>
+              <span class="device-spec">1280 × 800 · 216 ppi</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="control-group">
+          <h3>界面状态</h3>
+          <div class="segmented" id="viewOptions">
+            <button type="button" data-view="list" aria-pressed="true">列表</button>
+            <button type="button" data-view="places">位置抽屉</button>
+            <button type="button" data-view="preview">预览</button>
+            <button type="button" data-view="create">新建</button>
+          </div>
+          <label class="switch-row">
+            <span>
+              <strong>Root 模式</strong>
+              <small>显示系统目录，可修改所有文件</small>
+            </span>
+            <input type="checkbox" id="rootToggle">
+            <i aria-hidden="true"></i>
+          </label>
+          <label class="switch-row">
+            <span>
+              <strong>硬件键盘</strong>
+              <small>新建文件夹/文件时隐藏屏幕键盘</small>
+            </span>
+            <input type="checkbox" id="hwToggle">
+            <i aria-hidden="true"></i>
+          </label>
+          <label class="switch-row">
+            <span>
+              <strong>文档 / 图片 / 下载</strong>
+              <small>默认只保留 /home；需要时再作为位置显示</small>
+            </span>
+            <input type="checkbox" id="xdgToggle">
+            <i aria-hidden="true"></i>
+          </label>
+        </section>
+
+        <section class="control-group">
+          <h3>主题与语言</h3>
+          <div class="segmented compact" id="themeOptions">
+            <button type="button" data-theme="dark" aria-pressed="true">深色</button>
+            <button type="button" data-theme="light">浅色</button>
+          </div>
+          <div class="segmented compact" id="langOptions">
+            <button type="button" data-lang="zh" aria-pressed="true">中文</button>
+            <button type="button" data-lang="en">English</button>
+          </div>
+        </section>
+
+        <section class="control-group notes">
+          <h3>设计规则</h3>
+          <p><strong>按物理尺寸和输入方式切换</strong>，不按分辨率猜。3.5″ 始终用手机布局；6.5″ 以上或接键鼠且画布足够时用桌面布局。</p>
+          <p><strong>空间不够时减信息，不减字号。</strong>小屏只显示名称和一行元数据，预览占满整屏；桌面才显示修改时间、大小和常驻预览栏。</p>
+          <p><strong>普通模式只显示用户位置。</strong>Root 模式在抽屉/侧栏底部切换，开启后顶部出现 ROOT 标记。</p>
+        </section>
+
+        <section class="control-group">
+          <h3>说明</h3>
+          <p class="fine">原型中的文件、容量和时间是假数据。点击文件夹进入，点击文件预览；位置抽屉、Root 切换、新建文件夹都可以点。窗口控制属于 app-host，不在文件管理器内。</p>
+        </section>
+      </aside>
+    </div>
+  </section>
+</main>
+<script src="data.js"></script>
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
