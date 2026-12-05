@@ -57,8 +57,8 @@ Format:
 
 ### Other
 
-- Versioning: desktop 0.3.0; app versions are independent — Settings 0.3.0,
-  Files 0.2.0, Terminal 0.2.0 (only changed apps bump).
+- Versioning: desktop 0.2.0; app versions are independent — changed apps in this
+  0.2.0 development cycle are Settings 0.2.0, Files 0.2.0 and Terminal 0.2.0.
 
 ## v0.1.0 - 2026-12-05
 

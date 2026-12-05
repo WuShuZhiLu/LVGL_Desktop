@@ -8,14 +8,14 @@
 
 ```bash
 ./scripts/pack.sh
-scp dist/ldesk-0.3.0-aarch64.tar <用户>@<板机>:~/
+scp dist/ldesk-0.2.0-aarch64.tar <用户>@<板机>:~/
 ```
 
 板机(普通用户即可,脚本自动 sudo):
 
 ```bash
-tar -xf ~/ldesk-0.3.0-aarch64.tar -C ~/
-cd ~/ldesk-0.3.0-aarch64
+tar -xf ~/ldesk-0.2.0-aarch64.tar -C ~/
+cd ~/ldesk-0.2.0-aarch64
 ./install.sh
 ```
 
@@ -136,7 +136,7 @@ device = /sys/class/backlight/<板机实际节点>
 
 ## 6.1 应用版本
 
-- 设置：侧栏标题旁的 `ⓘ` 显示“设置 v0.3.0”；设置→关于页显示 ldesk 系统版本。
+- 设置：侧栏标题旁的 `ⓘ` 显示“设置 v0.2.0”；设置→关于页显示 ldesk 系统版本。
   两者可以不同，不要混用。
 - 终端 / 文件管理：头部 `ⓘ` 显示各自的应用名和版本。
 - 终端输出区不应出现 `ldesk terminal 0.1.0` 之类的启动版本行。
