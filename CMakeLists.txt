@@ -219,7 +219,7 @@ target_compile_definitions(ldesk_display PUBLIC
     LDESK_HAS_FBDEV=${LDESK_HAS_FBDEV}
     LDESK_HAS_SIM=$<BOOL:${LDESK_BUILD_SIM}>
 )
-target_link_libraries(ldesk_display PUBLIC lvgl::lvgl ldesk_log ldesk_png rt)
+target_link_libraries(ldesk_display PUBLIC lvgl::lvgl ldesk_log rt)
 if(LDESK_HAS_DRM)
     target_link_libraries(ldesk_display PUBLIC "${LIBDRM_LIBRARY}")
 endif()
@@ -253,7 +253,6 @@ add_executable(ldesk
     src/app/app_registry.cpp
     src/app/inprocess_runtime.cpp
     src/app/app_manager.cpp
-    src/compositor/surface.cpp
     src/app/process_runtime.cpp
     src/shell/shell.cpp
 )
@@ -348,10 +347,12 @@ target_link_libraries(lvgl PUBLIC png_static jpeg-static)
 add_executable(ldesk-cast src/cast/cast_main.cpp src/cast/frame_shm.cpp)
 target_include_directories(ldesk-cast PRIVATE
     include
+    app-sdk/include
+    third_party/zlog/src
     third_party/libjpeg-turbo
     ${LJT_BINARY_DIR}
 )
-target_link_libraries(ldesk-cast PRIVATE jpeg-static Threads::Threads rt)
+target_link_libraries(ldesk-cast PRIVATE jpeg-static ldesk_log Threads::Threads rt)
 
 # ---- 应用宿主进程 ----
 add_executable(ldesk-app-host src/runtime/app_host.cpp)
@@ -363,7 +364,7 @@ target_link_libraries(ldesk-app-host PRIVATE
     ldesk_display ldesk_ui ldesk_input_core
     -Wl,--whole-archive ldesk_image ldesk_backlight ldesk_sysinfo -Wl,--no-whole-archive
     ldesk_settings ldesk_i18n ldesk_theme
-    Threads::Threads ${CMAKE_DL_LIBS}
+    ldesk_log Threads::Threads ${CMAKE_DL_LIBS}
 )
 target_link_options(ldesk-app-host PRIVATE -rdynamic)
 
@@ -408,12 +409,6 @@ if(LDESK_BUILD_TESTS)
     target_include_directories(test_conf PRIVATE src include)
     target_link_libraries(test_conf PRIVATE inih)
 
-    add_executable(test_protocol
-        tests/test_protocol.cpp
-        src/compositor/surface.cpp
-    )
-    target_include_directories(test_protocol PRIVATE src include)
-
     add_executable(test_input
         tests/test_input.cpp
         src/input/input_event.cpp
@@ -428,7 +423,6 @@ if(LDESK_BUILD_TESTS)
 
     enable_testing()
     add_test(NAME conf COMMAND test_conf)
-    add_test(NAME protocol COMMAND test_protocol)
     add_test(NAME input COMMAND test_input)
     add_test(NAME settings COMMAND test_settings)
 endif()

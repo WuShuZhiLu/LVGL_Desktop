@@ -5,7 +5,6 @@
  * @date    2026-11-25
  */
 #include <ldesk/input/input_event.h>
-#include <ldesk/ipc/protocol.h>
 
 #include <cstdio>
 
@@ -22,20 +21,6 @@ static int failed = 0;
             failed++;                                                       \
         }                                                                   \
     } while (0)
-
-/* 内部事件与 IPC 事件数值一致,M4 可直接转发 */
-static_assert((uint16_t)InputKind::PointerMotion == (uint16_t)ipc::InputKind::PointerMotion,
-              "InputKind must match IPC");
-static_assert((uint16_t)InputKind::PointerButton == (uint16_t)ipc::InputKind::PointerButton,
-              "InputKind must match IPC");
-static_assert((uint16_t)InputKind::PointerAxis == (uint16_t)ipc::InputKind::PointerAxis,
-              "InputKind must match IPC");
-static_assert((uint16_t)InputKind::Key == (uint16_t)ipc::InputKind::Key,
-              "InputKind must match IPC");
-static_assert((uint16_t)InputKind::Touch == (uint16_t)ipc::InputKind::Touch,
-              "InputKind must match IPC");
-static_assert((uint16_t)InputKind::Focus == (uint16_t)ipc::InputKind::Focus,
-              "InputKind must match IPC");
 
 int main()
 {

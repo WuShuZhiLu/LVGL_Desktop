@@ -1,7 +1,7 @@
 # ldesk 控制面协议
 
 > 版本:1 · 日期:2026-11-25
-> 对应代码:`src/ipc/protocol.h`、`src/compositor/surface.h`
+> 实现状态:设计稿,尚未落地;早期的协议头文件与 surface 原型已从仓库删除
 
 本文定义 Shell(`ldesk`)与每个 `ldesk-app-host` 之间的控制面。像素数据不在本协议里传输,只传 fd 和元数据。
 
@@ -121,7 +121,7 @@ Shell                                      app-host
 
 ## 6. 消息参考
 
-所有结构定义见 `src/ipc/protocol.h`。下表只列语义。
+所有结构定义以本文为准,实现时再落到头文件。下表只列语义。
 
 | 类型 | 值 | 方向 | payload | 尺寸 |
 |---|---|---|---|---|

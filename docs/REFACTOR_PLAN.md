@@ -25,7 +25,7 @@ HAL: DRM/KMS, evdev, ALSA, memfd
 - [ ] Shell 图标/壁纸走 UI 包装,不再直接拿 descriptor
 
 ### P2 输入分层
-- [ ] `ldesk_input_core`:`input_event` + `evdev_backend`,纯服务,无 LVGL
+- [x] `ldesk_input_core`:`input_event` + `libinput_backend`,纯服务,无 LVGL
 - [ ] `ldesk_ui`:`input_router`(LVGL indev)+ Theme + Widgets
 - [ ] Shell/app-host 分别链接对应库
 
