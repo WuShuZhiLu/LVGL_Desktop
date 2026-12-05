@@ -139,9 +139,20 @@ void InputRouter::capture_loop()
     pthread_setname_np(pthread_self(), "ldesk-input");
     struct sched_param param = {};
     param.sched_priority = 10;
-    if (pthread_setschedparam(pthread_self(), SCHED_FIFO, &param) != 0)
+    const int rt_rc = pthread_setschedparam(pthread_self(), SCHED_FIFO, &param);
+    if (rt_rc == 0)
     {
-        setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -10);
+        LDESK_LOGI("input: capture thread SCHED_FIFO priority 10");
+    }
+    else if (setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -10) == 0)
+    {
+        LDESK_LOGW("input: SCHED_FIFO unavailable (%s), using nice -10",
+                   strerror(rt_rc));
+    }
+    else
+    {
+        LDESK_LOGW("input: cannot raise capture priority: %s",
+                   strerror(errno));
     }
 
     InputEvent events[64];
