@@ -63,7 +63,11 @@ struct ShellCtx
     lv_obj_t *wallpaper = nullptr;
     lv_obj_t *clock = nullptr;
     lv_obj_t *date = nullptr;
+    lv_obj_t *big_clock_box = nullptr;
+    lv_obj_t *big_clock = nullptr;
+    lv_obj_t *big_date = nullptr;
     lv_timer_t *timer = nullptr;
+    bool desk = false;
     lv_obj_t *dock_bubble = nullptr;
     std::string dock_bubble_app;
     std::string wallpaper_path;
@@ -122,6 +126,12 @@ const char *app_label(const AppInfo &app)
     return (tr != key) ? tr : app.name.c_str();
 }
 
+const lv_font_t *shell_font(int size, const lv_font_t *fallback)
+{
+    const lv_font_t *full = ldesk_app_font_cjk(size);
+    return full != nullptr ? full : fallback;
+}
+
 /**
  * @brief 预制图标档位(降序),与 scripts/gen_app_icons.py 的输出保持一致
  */
@@ -175,17 +185,23 @@ const lv_image_dsc_t *app_icon_image(const AppInfo &app, int size)
  * @brief 创建应用图标:直接显示包内 PNG + 可选下方文字,不额外套纯色框
  * @param show_label  false for dock icons (icons only)
  */
-lv_obj_t *make_app_icon(lv_obj_t *parent, const AppInfo &app, bool show_label = true)
+lv_obj_t *make_app_icon(lv_obj_t *parent, const AppInfo &app, bool show_label = true,
+                        bool rail = false)
 {
     const int tile = (int)(Theme::tile * g_shell.scale);
     const int label_h = (int)(30 * g_shell.scale);
+    const int icon_size = rail ? (int)(54 * g_shell.scale) : tile;
+    const int width = rail ? (int)(190 * g_shell.scale) : tile;
+    const int height = rail ? (int)(72 * g_shell.scale)
+                            : (show_label ? tile + label_h : tile);
     lv_obj_t *btn = lv_button_create(parent);
-    lv_obj_set_size(btn, tile, show_label ? tile + label_h : tile);
-    lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_size(btn, width, height);
+    lv_obj_set_flex_flow(btn, rail ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(btn, rail ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_all(btn, 0, 0);
-    lv_obj_set_style_pad_gap(btn, (int)(3 * g_shell.scale), 0);
+    lv_obj_set_style_pad_gap(btn, rail ? (int)(12 * g_shell.scale)
+                                       : (int)(3 * g_shell.scale), 0);
     lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(btn, 0, 0);
     lv_obj_set_style_shadow_width(btn, 0, 0);
@@ -195,20 +211,23 @@ lv_obj_t *make_app_icon(lv_obj_t *parent, const AppInfo &app, bool show_label = 
     if (!app.icon.empty() && !app.dir.empty())
     {
         lv_obj_t *img = lv_image_create(btn);
-        lv_obj_set_size(img, tile, tile);
+        lv_obj_set_size(img, icon_size, icon_size);
         /* 预制多档图标按图块尺寸选档后缓存:避免 LVGL 每帧重解码与最近邻缩放 */
-        const lv_image_dsc_t *dsc = app_icon_image(app, tile);
+        const lv_image_dsc_t *dsc = app_icon_image(app, icon_size);
         if (dsc != nullptr)
         {
             lv_image_set_src(img, dsc);
             shown = true;
         }
     }
+    const lv_font_t *label_font = rail
+        ? shell_font(20, &lv_font_montserrat_20)
+        : ldesk_ui_font();
     if (!shown)
     {
         lv_obj_t *label = lv_label_create(btn);
         lv_label_set_text(label, app_label(app));
-        lv_obj_set_style_text_font(label, ldesk_ui_font(), 0);
+        lv_obj_set_style_text_font(label, label_font, 0);
         lv_obj_set_style_text_color(label, text_color(), 0);
     }
 
@@ -216,8 +235,14 @@ lv_obj_t *make_app_icon(lv_obj_t *parent, const AppInfo &app, bool show_label = 
     {
         lv_obj_t *text = lv_label_create(btn);
         lv_label_set_text(text, app_label(app));
-        lv_obj_set_style_text_font(text, ldesk_ui_font(), 0);
+        lv_obj_set_style_text_font(text, label_font, 0);
         lv_obj_set_style_text_color(text, text_color(), 0);
+        if (rail)
+        {
+            lv_obj_set_flex_grow(text, 1);
+            lv_obj_set_width(text, 1);
+            lv_label_set_long_mode(text, LV_LABEL_LONG_DOT);
+        }
     }
     return btn;
 }
@@ -389,8 +414,11 @@ void desktop_refresh()
 
     for (const AppInfo &info : g_shell.mgr->apps())
     {
-        lv_obj_t *btn = make_app_icon(g_shell.icons, info);
-        lv_obj_set_width(btn, (int)(88 * g_shell.scale));
+        lv_obj_t *btn = make_app_icon(g_shell.icons, info, true, g_shell.desk);
+        if (!g_shell.desk)
+        {
+            lv_obj_set_width(btn, (int)(88 * g_shell.scale));
+        }
 
         AppInfo *app = const_cast<AppInfo *>(&info);
         lv_obj_add_event_cb(btn, [](lv_event_t *e)
@@ -470,6 +498,14 @@ void shell_timer_cb(lv_timer_t *)
     {
         lv_label_set_text(g_shell.date, date_text);
     }
+    if (g_shell.big_clock != nullptr)
+    {
+        lv_label_set_text(g_shell.big_clock, text);
+    }
+    if (g_shell.big_date != nullptr)
+    {
+        lv_label_set_text(g_shell.big_date, date_text);
+    }
 }
 
 } /* namespace */
@@ -479,7 +515,7 @@ void shell_resize()
     lv_obj_t *screen = lv_screen_active();
     const int32_t w = lv_obj_get_width(screen);
     const int32_t h = lv_obj_get_height(screen);
-    const int status_h = (int)(56 * g_shell.scale);
+    const int status_h = (int)(Theme::status_h * g_shell.scale);
     const int dock_h = (int)(96 * g_shell.scale);
 
     if (g_shell.wallpaper != nullptr)
@@ -488,7 +524,6 @@ void shell_resize()
     }
     if (g_shell.status != nullptr)
     {
-        const int status_h = (int)(Theme::status_h * g_shell.scale);
         lv_obj_set_size(g_shell.status, w, status_h);
         lv_obj_set_pos(g_shell.status, 0, 0);
     }
@@ -499,9 +534,14 @@ void shell_resize()
     }
     if (g_shell.dock != nullptr)
     {
-        const int dock_w = w * Theme::dock_width_pct / 100;
+        const int dock_w = w * (g_shell.desk ? 30 : Theme::dock_width_pct) / 100;
         lv_obj_set_size(g_shell.dock, dock_w, dock_h);
         lv_obj_set_pos(g_shell.dock, (w - dock_w) / 2, h - dock_h - 8);
+    }
+    if (g_shell.big_clock_box != nullptr)
+    {
+        lv_obj_align(g_shell.big_clock_box, LV_ALIGN_TOP_RIGHT,
+                     (int)(-40 * g_shell.scale), (int)(72 * g_shell.scale));
     }
 }
 
@@ -512,6 +552,9 @@ lv_obj_t *shell_init(lv_obj_t *screen, AppManager *mgr, float scale,
     g_shell.scale = scale;
     g_shell.dock_bubble = nullptr;
     g_shell.dock_bubble_app.clear();
+    g_shell.big_clock_box = nullptr;
+    g_shell.big_clock = nullptr;
+    g_shell.big_date = nullptr;
     g_shell.wallpaper_path = wallpaper;
     const ldesk_theme_t *th = ldesk_theme_current();
     g_shell.light = !th->dark;
@@ -520,6 +563,11 @@ lv_obj_t *shell_init(lv_obj_t *screen, AppManager *mgr, float scale,
     const int dock_h = (int)(Theme::dock_h * scale);
     const int32_t w = lv_obj_get_width(screen);
     const int32_t h = lv_obj_get_height(screen);
+
+    const char *diag_env = getenv("LDESK_DISPLAY_DIAGONAL_IN");
+    const double diagonal = diag_env != nullptr ? atof(diag_env) : 0.0;
+    g_shell.desk = diagonal >= 5.5 ||
+                   (diagonal <= 0.0 && (long)w * h >= 800L * 600L);
 
     lv_obj_set_style_pad_all(screen, 0, 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_TRANSP, 0);
@@ -615,14 +663,26 @@ lv_obj_t *shell_init(lv_obj_t *screen, AppManager *mgr, float scale,
 
     g_shell.icons = lv_obj_create(g_shell.content);
     lv_obj_clear_flag(g_shell.icons, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(g_shell.icons, lv_pct(100), lv_pct(100));
+    lv_obj_set_size(g_shell.icons,
+                    g_shell.desk ? (int)(220 * scale) : lv_pct(100),
+                    lv_pct(100));
     lv_obj_set_pos(g_shell.icons, 0, 0);
-    lv_obj_set_style_pad_all(g_shell.icons, (int)(Theme::pad * scale), 0);
-    lv_obj_set_style_pad_gap(g_shell.icons, (int)(Theme::gap * scale), 0);
+    lv_obj_set_style_pad_left(g_shell.icons,
+                              g_shell.desk ? (int)(36 * scale)
+                                           : (int)(Theme::pad * scale), 0);
+    lv_obj_set_style_pad_top(g_shell.icons,
+                             g_shell.desk ? (int)(44 * scale)
+                                          : (int)(Theme::pad * scale), 0);
+    lv_obj_set_style_pad_right(g_shell.icons, 0, 0);
+    lv_obj_set_style_pad_bottom(g_shell.icons, 0, 0);
+    lv_obj_set_style_pad_gap(g_shell.icons,
+                             g_shell.desk ? (int)(18 * scale)
+                                          : (int)(Theme::gap * scale), 0);
     lv_obj_set_style_radius(g_shell.icons, 0, 0);
     lv_obj_set_style_border_width(g_shell.icons, 0, 0);
     lv_obj_set_style_bg_opa(g_shell.icons, LV_OPA_TRANSP, 0);
-    lv_obj_set_flex_flow(g_shell.icons, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_flow(g_shell.icons,
+                         g_shell.desk ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_flex_align(g_shell.icons, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_add_event_cb(g_shell.content, dock_dismiss_pressed, LV_EVENT_PRESSED, nullptr);
@@ -630,7 +690,7 @@ lv_obj_t *shell_init(lv_obj_t *screen, AppManager *mgr, float scale,
     /* 底部 dock */
     g_shell.dock = lv_obj_create(screen);
     lv_obj_clear_flag(g_shell.dock, LV_OBJ_FLAG_SCROLLABLE);
-    const int dock_w = w * Theme::dock_width_pct / 100;
+    const int dock_w = w * (g_shell.desk ? 30 : Theme::dock_width_pct) / 100;
     lv_obj_set_size(g_shell.dock, dock_w, dock_h);
     lv_obj_set_pos(g_shell.dock, (w - dock_w) / 2, h - dock_h - 8);
     lv_obj_set_style_pad_all(g_shell.dock, (int)(8 * scale), 0);
@@ -643,6 +703,37 @@ lv_obj_t *shell_init(lv_obj_t *screen, AppManager *mgr, float scale,
     lv_obj_set_flex_align(g_shell.dock, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_add_event_cb(g_shell.dock, dock_dismiss_pressed, LV_EVENT_PRESSED, nullptr);
+
+    if (g_shell.desk)
+    {
+        lv_obj_t *clock_box = lv_obj_create(screen);
+        lv_obj_remove_style_all(clock_box);
+        lv_obj_add_flag(clock_box, LV_OBJ_FLAG_IGNORE_LAYOUT);
+        lv_obj_clear_flag(clock_box, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_clear_flag(clock_box, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_clear_flag(clock_box, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(clock_box, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_align(clock_box, LV_ALIGN_TOP_RIGHT, (int)(-40 * scale),
+                     (int)(72 * scale));
+        lv_obj_set_flex_flow(clock_box, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(clock_box, LV_FLEX_ALIGN_START,
+                              LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+        lv_obj_set_style_pad_row(clock_box, 2, 0);
+        g_shell.big_clock_box = clock_box;
+
+        g_shell.big_clock = lv_label_create(clock_box);
+        lv_label_set_text(g_shell.big_clock, "--:--");
+        lv_obj_set_style_text_font(
+            g_shell.big_clock, shell_font(44, &lv_font_montserrat_28), 0);
+        lv_obj_set_style_text_color(g_shell.big_clock, text_color(), 0);
+
+        g_shell.big_date = lv_label_create(clock_box);
+        lv_label_set_text(g_shell.big_date, "");
+        lv_obj_set_style_text_font(
+            g_shell.big_date, shell_font(18, &lv_font_montserrat_20), 0);
+        lv_obj_set_style_text_color(
+            g_shell.big_date, lv_color_hex(th->text_dim), 0);
+    }
 
     desktop_refresh();
     dock_refresh();

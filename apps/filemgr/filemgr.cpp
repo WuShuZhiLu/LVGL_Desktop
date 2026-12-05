@@ -940,7 +940,7 @@ void init_metrics(int width, int height)
     {
         g.m.header_h = 84;
         g.m.row_h = 84;
-        g.m.icon = 42;
+        g.m.icon = 34;
         g.m.button = 72;
         g.m.pad = 14;
         g.m.radius = 16;
@@ -963,6 +963,11 @@ void init_metrics(int width, int height)
 }
 
 /* --------------------------------------------------------------- home/places */
+
+int header_icon_px(int button)
+{
+    return std::max(14, button * 42 / 100);
+}
 
 std::string resolve_home()
 {
@@ -1591,10 +1596,10 @@ void build_compact_header()
     lv_obj_set_size(g_header, lv_pct(100), g.m.header_h);
     lv_obj_set_style_pad_left(g_header, g.m.pad, 0);
     lv_obj_set_style_pad_right(g_header, 0, 0);
-    flex_row(g_header, 8);
+    flex_row(g_header, 10);
 
     lv_obj_t *back = circle_button(g_header, g.m.button, false);
-    lv_obj_t *back_icon = icon_chevron(back, c_text(), g.m.button / 2, true);
+    lv_obj_t *back_icon = icon_chevron(back, c_text(), header_icon_px(g.m.button), true);
     lv_obj_center(back_icon);
     lv_obj_add_event_cb(back, [](lv_event_t *) { history_back(); }, LV_EVENT_CLICKED, nullptr);
 
@@ -1661,15 +1666,15 @@ void build_desktop_header()
     flex_row(g_header, g.m.wide ? 10 : 8);
 
     g_back_btn = circle_button(g_header, g.m.button, false);
-    lv_obj_center(icon_chevron(g_back_btn, c_text(), g.m.button / 2, true));
+    lv_obj_center(icon_chevron(g_back_btn, c_text(), header_icon_px(g.m.button), true));
     lv_obj_add_event_cb(g_back_btn, [](lv_event_t *) { history_back(); }, LV_EVENT_CLICKED, nullptr);
 
     g_forward_btn = circle_button(g_header, g.m.button, false);
-    lv_obj_center(icon_chevron(g_forward_btn, c_text(), g.m.button / 2, false));
+    lv_obj_center(icon_chevron(g_forward_btn, c_text(), header_icon_px(g.m.button), false));
     lv_obj_add_event_cb(g_forward_btn, [](lv_event_t *) { history_forward(); }, LV_EVENT_CLICKED, nullptr);
 
     g_up_btn = circle_button(g_header, g.m.button, false);
-    lv_obj_center(icon_arrow_up(g_up_btn, c_text(), g.m.button / 2));
+    lv_obj_center(icon_arrow_up(g_up_btn, c_text(), header_icon_px(g.m.button)));
     lv_obj_add_event_cb(g_up_btn, [](lv_event_t *) { go_up(); }, LV_EVENT_CLICKED, nullptr);
 
     g_breadcrumb = box(g_header);
@@ -1705,7 +1710,7 @@ void build_desktop_header()
     lv_obj_set_style_radius(g_count, 999, 0);
 
     lv_obj_t *refresh = circle_button(g_head_right, g.m.button, false);
-    lv_obj_center(icon_refresh(refresh, c_text(), g.m.button / 2));
+    lv_obj_center(icon_refresh(refresh, c_text(), header_icon_px(g.m.button)));
     lv_obj_add_event_cb(refresh, [](lv_event_t *) {
         load_entries();
         rebuild_ui(true);
@@ -1969,8 +1974,8 @@ void add_compact_row(const Entry &entry, int index)
     lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_width(row, lv_pct(100));
     lv_obj_set_height(row, g.m.row_h);
-    lv_obj_set_style_pad_left(row, 12, 0);
-    lv_obj_set_style_pad_right(row, 10, 0);
+    lv_obj_set_style_pad_left(row, 16, 0);
+    lv_obj_set_style_pad_right(row, 16, 0);
     lv_obj_set_style_radius(row, 8, 0);
     lv_obj_set_style_bg_color(row, lv_color_hex(c_accent()), 0);
     lv_obj_set_style_bg_opa(row, (int)g.rows.size() == g.selected ? 26 : LV_OPA_TRANSP, 0);
@@ -1979,7 +1984,7 @@ void add_compact_row(const Entry &entry, int index)
     lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_color(row, lv_color_hex(c_border()), 0);
     lv_obj_set_style_border_opa(row, LV_OPA_50, 0);
-    flex_row(row, 12);
+    flex_row(row, 14);
     entry_icon(row, entry, g.m.icon);
     lv_obj_t *copy = box(row);
     lv_obj_set_flex_grow(copy, 1);
@@ -2570,7 +2575,7 @@ void open_preview(const std::string &name)
         lv_obj_set_style_pad_right(head, g.m.pad, 0);
         flex_row(head, 10);
         lv_obj_t *back = circle_button(head, g.m.button, false);
-        lv_obj_center(icon_chevron(back, c_text(), g.m.button / 2, true));
+        lv_obj_center(icon_chevron(back, c_text(), header_icon_px(g.m.button), true));
         lv_obj_add_event_cb(back, close_overlay_cb, LV_EVENT_CLICKED, nullptr);
         lv_obj_t *title = label(head, entry.name.c_str(), g.m.ui, c_text());
         lv_obj_set_flex_grow(title, 1);

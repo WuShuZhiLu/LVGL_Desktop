@@ -88,15 +88,82 @@ void fonts_init()
     init_pair(f_mono_large, ldesk_settings_mono_32, cjk16);
 }
 
-const lv_font_t *font_large() { return &f_title; }
-const lv_font_t *font_body() { return &f_body; }
-const lv_font_t *font_small() { return &f_small; }
-const lv_font_t *font_tiny() { return &f_tiny; }
+const lv_font_t *font_large()
+{
+    if (g.compact)
+    {
+        const lv_font_t *full = ldesk_app_font_cjk(30);
+        if (full != nullptr) return full;
+    }
+    else if (g.wide)
+    {
+        const lv_font_t *full = ldesk_app_font_cjk(28);
+        if (full != nullptr) return full;
+    }
+    else if (g.dense)
+    {
+        const lv_font_t *full = ldesk_app_font_cjk(22);
+        if (full != nullptr) return full;
+    }
+    return &f_title;
+}
+const lv_font_t *font_body()
+{
+    if (g.compact)
+    {
+        const lv_font_t *full = ldesk_app_font_cjk(18);
+        if (full != nullptr) return full;
+    }
+    else if (g.wide)
+    {
+        const lv_font_t *full = ldesk_app_font_cjk(18);
+        if (full != nullptr) return full;
+    }
+    else if (g.dense)
+    {
+        return &f_small;
+    }
+    return &f_body;
+}
+const lv_font_t *font_small()
+{
+    if (g.compact)
+    {
+        const lv_font_t *full = ldesk_app_font_cjk(16);
+        if (full != nullptr) return full;
+    }
+    else if (g.wide)
+    {
+        const lv_font_t *full = ldesk_app_font_cjk(16);
+        if (full != nullptr) return full;
+    }
+    else if (g.dense)
+    {
+        return &f_tiny;
+    }
+    return &f_small;
+}
+const lv_font_t *font_tiny()
+{
+    if (g.compact)
+    {
+        const lv_font_t *full = ldesk_app_font_cjk(13);
+        if (full != nullptr) return full;
+    }
+    else if (g.wide)
+    {
+        const lv_font_t *full = ldesk_app_font_cjk(13);
+        if (full != nullptr) return full;
+    }
+    return &f_tiny;
+}
 const lv_font_t *font_num() { return &f_mono; }
 const lv_font_t *font_num_large() { return &f_mono_large; }
 const lv_font_t *font_mono() { return &f_mono; }
 const lv_font_t *font_mono_small() { return &f_mono_small; }
 const lv_font_t *font_mono_large() { return &f_mono_large; }
+
+int compact_px(int px) { return (int)(px * kCompactScale + 0.5f); }
 
 /* ------------------------------------------------------------------ text */
 
@@ -250,10 +317,10 @@ lv_obj_t *card(lv_obj_t *parent)
     lv_obj_set_style_border_width(obj, 1, 0);
     lv_obj_set_style_border_color(obj, C(col_border()), 0);
     lv_obj_set_style_radius(obj, theme()->radius, 0);
-    lv_obj_set_style_pad_left(obj, 18, 0);
-    lv_obj_set_style_pad_right(obj, 18, 0);
-    lv_obj_set_style_pad_top(obj, 15, 0);
-    lv_obj_set_style_pad_bottom(obj, 15, 0);
+    lv_obj_set_style_pad_left(obj, g.compact ? 21 : 18, 0);
+    lv_obj_set_style_pad_right(obj, g.compact ? 21 : 18, 0);
+    lv_obj_set_style_pad_top(obj, g.compact ? 17 : 15, 0);
+    lv_obj_set_style_pad_bottom(obj, g.compact ? 17 : 15, 0);
     lv_obj_set_style_clip_corner(obj, true, 0);
     flex_col(obj, 0);
     return obj;
@@ -264,7 +331,7 @@ lv_obj_t *text_button(lv_obj_t *parent, const char *text, uint32_t color)
     lv_obj_t *btn = lv_button_create(parent);
     lv_obj_remove_style_all(btn);
     lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_height(btn, 26);
+    lv_obj_set_height(btn, g.compact ? 30 : 26);
     lv_obj_set_style_pad_left(btn, 8, 0);
     lv_obj_set_style_pad_right(btn, 8, 0);
     lv_obj_set_style_radius(btn, 6, 0);
@@ -284,9 +351,9 @@ lv_obj_t *solid_button(lv_obj_t *parent, const char *text, uint32_t bg,
     lv_obj_t *btn = lv_button_create(parent);
     lv_obj_remove_style_all(btn);
     lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_height(btn, 34);
-    lv_obj_set_style_pad_left(btn, 14, 0);
-    lv_obj_set_style_pad_right(btn, 14, 0);
+    lv_obj_set_height(btn, g.compact ? 39 : 34);
+    lv_obj_set_style_pad_left(btn, g.compact ? 16 : 14, 0);
+    lv_obj_set_style_pad_right(btn, g.compact ? 16 : 14, 0);
     lv_obj_set_style_bg_color(btn, C(bg), 0);
     lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(btn, 8, 0);
@@ -341,7 +408,7 @@ lv_obj_t *data_row(lv_obj_t *parent, const char *key, const std::string &value,
 {
     lv_obj_t *row = box(parent);
     lv_obj_set_width(row, lv_pct(100));
-    lv_obj_set_height(row, 31);
+    lv_obj_set_height(row, g.compact ? 40 : 31);
     lv_obj_set_style_border_width(row, 1, 0);
     lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_color(row, C(col_border()), 0);
@@ -785,7 +852,7 @@ void render_sidebar()
 {
     lv_obj_t *sb = box(g.root);
     g.sidebar = sb;
-    lv_obj_set_size(sb, kSidebarW, lv_pct(100));
+    lv_obj_set_size(sb, g.sidebar_w, lv_pct(100));
     lv_obj_set_style_bg_color(sb, C(col_surface()), 0);
     lv_obj_set_style_bg_opa(sb, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(sb, 1, 0);
@@ -862,7 +929,7 @@ void render_sidebar()
         lv_obj_t *btn = lv_button_create(nav);
         lv_obj_remove_style_all(btn);
         lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_size(btn, lv_pct(100), 44);
+        lv_obj_set_size(btn, lv_pct(100), g.nav_h);
         lv_obj_set_style_pad_left(btn, 12, 0);
         lv_obj_set_style_pad_right(btn, 12, 0);
         lv_obj_set_style_radius(btn, 9, 0);
@@ -919,7 +986,7 @@ void hover_timer_cb(lv_timer_t *)
     lv_point_t point = {};
     lv_indev_get_point(indev, &point);
     const int w = lv_obj_get_width(g.root);
-    const bool inside = point.x >= w - 150 && point.y < kHeaderH;
+    const bool inside = point.x >= w - 150 && point.y < g.header_h;
     const bool shown = !lv_obj_has_flag(g.controls, LV_OBJ_FLAG_HIDDEN);
     if (inside != shown) show_controls(inside);
 }
@@ -961,7 +1028,7 @@ void render_header()
 {
     lv_obj_t *hd = box(g.main);
     g.header = hd;
-    const int header_h = g.compact ? kCompactHeaderH : kHeaderH;
+    const int header_h = g.header_h;
     const int header_pad = g.compact ? kCompactPadX : 24;
     lv_obj_set_size(hd, lv_pct(100), header_h);
     lv_obj_set_style_pad_left(hd, header_pad, 0);
@@ -972,7 +1039,7 @@ void render_header()
     lv_obj_set_style_border_opa(hd, LV_OPA_60, 0);
     lv_obj_set_style_bg_color(hd, C(col_bg()), 0);
     lv_obj_set_style_bg_opa(hd, LV_OPA_COVER, 0);
-    flex_row(hd, 12);
+    flex_row(hd, g.compact ? 14 : 12);
 
     /* 紧凑布局:页头左侧返回按钮,回到分类入口页 */
     if (g.compact && !g.compact_home)
@@ -980,7 +1047,7 @@ void render_header()
         lv_obj_t *back = lv_button_create(hd);
         lv_obj_remove_style_all(back);
         lv_obj_add_flag(back, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_size(back, 40, 40);
+        lv_obj_set_size(back, 46, 46);
         lv_obj_set_style_radius(back, 999, 0);
         lv_obj_set_style_bg_color(back, C(col_surface2()), 0);
         lv_obj_set_style_bg_opa(back, LV_OPA_COVER, 0);
@@ -1010,7 +1077,7 @@ void render_header()
     }
 
     lv_obj_t *right = box(hd);
-    lv_obj_set_size(right, 140, kHeaderH);
+    lv_obj_set_size(right, 140, g.header_h);
     lv_obj_set_style_pad_all(right, 0, 0);
 
     g.meta = label(right, "", font_mono_small(), col_dim());
@@ -1053,9 +1120,9 @@ void render_compact_home()
     lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(grid, 9, 0);
-    lv_obj_set_style_pad_column(grid, 9, 0);
-    const int item_w = (g.display_w - 2 * kCompactPadX - 9) / 2;
+    lv_obj_set_style_pad_row(grid, 10, 0);
+    lv_obj_set_style_pad_column(grid, 10, 0);
+    const int item_w = (g.display_w - 2 * kCompactPadX - 10) / 2;
 
     for (const NavItem &item : kNav)
     {
@@ -1063,8 +1130,8 @@ void render_compact_home()
         lv_obj_t *btn = lv_button_create(grid);
         lv_obj_remove_style_all(btn);
         lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_size(btn, item_w, 64);
-        lv_obj_set_style_radius(btn, 14, 0);
+        lv_obj_set_size(btn, item_w, 74);
+        lv_obj_set_style_radius(btn, 16, 0);
         lv_obj_set_style_bg_color(btn, C(col_surface()), 0);
         lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, LV_STATE_PRESSED);
@@ -1072,13 +1139,13 @@ void render_compact_home()
         lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, LV_STATE_PRESSED);
         lv_obj_set_style_border_width(btn, 1, 0);
         lv_obj_set_style_border_color(btn, C(col_border()), 0);
-        lv_obj_set_style_pad_left(btn, 10, 0);
-        lv_obj_set_style_pad_right(btn, 12, 0);
-        flex_row(btn, 13);
+        lv_obj_set_style_pad_left(btn, 12, 0);
+        lv_obj_set_style_pad_right(btn, 14, 0);
+        flex_row(btn, 15);
 
         lv_obj_t *icon_box = box(btn);
-        lv_obj_set_size(icon_box, 42, 42);
-        lv_obj_set_style_radius(icon_box, 12, 0);
+        lv_obj_set_size(icon_box, 48, 48);
+        lv_obj_set_style_radius(icon_box, 14, 0);
         lv_obj_set_style_bg_color(icon_box, C(col_accent()), 0);
         lv_obj_set_style_bg_opa(icon_box, 33, 0);
         lv_obj_t *icon = icon_img(icon_box, nav_icon(item.page, false));
@@ -1099,7 +1166,7 @@ void render_compact_home()
 
         lv_obj_t *chevron = icon_img(btn, dim_icon(&ic_chevronRight_10_dim_dark,
                                                    &ic_chevronRight_10_dim_light));
-        lv_obj_set_style_translate_x(chevron, 4, 0);
+        lv_obj_set_style_translate_x(chevron, 5, 0);
 
         lv_obj_add_event_cb(btn, compact_item_clicked, LV_EVENT_CLICKED,
                             (void *)(intptr_t)item.page);
@@ -1253,11 +1320,11 @@ void rebuild_all()
     lv_obj_set_width(scroll, lv_pct(100));
     lv_obj_set_flex_grow(scroll, 1);
     lv_obj_set_style_bg_opa(scroll, LV_OPA_TRANSP, 0);
-    const int pad_x = g.compact ? kCompactPadX : kPagePadX;
+    const int pad_x = g.page_pad_x;
     lv_obj_set_style_pad_left(scroll, pad_x, 0);
     lv_obj_set_style_pad_right(scroll, pad_x, 0);
-    lv_obj_set_style_pad_top(scroll, g.compact ? kCompactPadY : kPagePadY, 0);
-    lv_obj_set_style_pad_bottom(scroll, g.compact ? kCompactPadBottom : kPagePadBottom, 0);
+    lv_obj_set_style_pad_top(scroll, g.page_pad_y, 0);
+    lv_obj_set_style_pad_bottom(scroll, g.page_pad_bottom, 0);
     lv_obj_add_flag(scroll, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(scroll, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(scroll, LV_SCROLLBAR_MODE_AUTO);
@@ -1378,6 +1445,45 @@ extern "C" int ldesk_app_main(lv_obj_t *parent)
     if (cb != nullptr) g.display_backend = cb;
     g.display_w = lv_obj_get_width(parent);
     g.display_h = lv_obj_get_height(parent);
+
+    g.wide = !g.compact && g.display_w >= 1000;
+    g.dense = !g.compact && !g.wide && g.has_mouse;
+    if (g.compact)
+    {
+        g.sidebar_w = 0;
+        g.header_h = kCompactHeaderH;
+        g.page_pad_x = kCompactPadX;
+        g.page_pad_y = kCompactPadY;
+        g.page_pad_bottom = kCompactPadBottom;
+        g.nav_h = 44;
+    }
+    else if (g.wide)
+    {
+        g.sidebar_w = 260;
+        g.header_h = 84;
+        g.page_pad_x = 28;
+        g.page_pad_y = 22;
+        g.page_pad_bottom = 26;
+        g.nav_h = 50;
+    }
+    else if (g.dense)
+    {
+        g.sidebar_w = 196;
+        g.header_h = 56;
+        g.page_pad_x = 20;
+        g.page_pad_y = 13;
+        g.page_pad_bottom = 16;
+        g.nav_h = 38;
+    }
+    else
+    {
+        g.sidebar_w = 200;
+        g.header_h = 66;
+        g.page_pad_x = 20;
+        g.page_pad_y = 16;
+        g.page_pad_bottom = 18;
+        g.nav_h = 44;
+    }
 
     net_async_reset();
     g.sys_loaded = false;

@@ -18,8 +18,21 @@ Format:
 
 ### Added
 
-- Land the Settings compact layout at 1.15×; continue aligning the Shell, file
-  manager and terminal with the prototypes.
+- Land the Settings compact layout at 1.15× (fonts, row heights, cards, icons);
+  7″ touch, 7″ pointer and wide screens now use distinct sidebar, header and
+  page-padding tiers.
+- The large-screen Shell desktop now uses a left app rail, a large clock and a
+  30%-wide dock; small screens keep the phone icon row and 42% dock.
+
+### Fixed
+
+- File manager header and row icons now follow the prototype ratios (button
+  icons at 42%, row icons at 34 px), with matching row padding and gaps.
+
+### Improved
+
+- Settings font tiers: compact 30/18/16/13, wide 28/18/16/13, and a denser
+  22/14/11 set for 7″ pointer layouts.
 
 ## v0.1.0 - 2026-12-05
 

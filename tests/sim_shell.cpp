@@ -54,8 +54,8 @@ extern "C" lv_obj_t *ldesk_app_image_create(lv_obj_t *parent, const char *path)
 namespace
 {
 
-constexpr int kWidth = 800;
-constexpr int kHeight = 480;
+int g_width = 800;
+int g_height = 480;
 
 std::vector<uint8_t> g_frame;
 int16_t g_pointer_x = 0;
@@ -84,7 +84,7 @@ void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
     {
         const uint8_t *src = px_map + (size_t)row * w * px;
         uint8_t *dst = g_frame.data() +
-                       ((size_t)(area->y1 + row) * kWidth + area->x1) * 4;
+                       ((size_t)(area->y1 + row) * g_width + area->x1) * 4;
         for (int32_t col = 0; col < w; col++)
         {
             dst[col * 4 + 0] = src[col * 4 + 2];
@@ -109,10 +109,18 @@ int main(int argc, char **argv)
     lv_init();
     lv_tick_set_cb(tick_ms);
 
-    g_frame.assign((size_t)kWidth * kHeight * 4, 0);
-    std::vector<uint8_t> draw_buf((size_t)kWidth * kHeight * 4);
+    if (const char *w = getenv("LDESK_SIM_WIDTH")) g_width = atoi(w);
+    if (const char *h = getenv("LDESK_SIM_HEIGHT")) g_height = atoi(h);
+    if (g_width <= 0 || g_height <= 0)
+    {
+        fprintf(stderr, "sim: invalid size %dx%d\n", g_width, g_height);
+        return 1;
+    }
 
-    lv_display_t *disp = lv_display_create(kWidth, kHeight);
+    g_frame.assign((size_t)g_width * g_height * 4, 0);
+    std::vector<uint8_t> draw_buf((size_t)g_width * g_height * 4);
+
+    lv_display_t *disp = lv_display_create(g_width, g_height);
     lv_display_set_color_format(disp, LV_COLOR_FORMAT_ARGB8888);
     lv_display_set_flush_cb(disp, flush_cb);
     lv_display_set_buffers(disp, draw_buf.data(), nullptr, draw_buf.size(),
@@ -223,7 +231,7 @@ int main(int argc, char **argv)
         };
         dump(lv_screen_active(), 0);
     }
-    if (!ldesk::write_png(output.c_str(), kWidth, kHeight, g_frame.data()))
+    if (!ldesk::write_png(output.c_str(), g_width, g_height, g_frame.data()))
     {
         fprintf(stderr, "sim: write png failed\n");
         return 1;

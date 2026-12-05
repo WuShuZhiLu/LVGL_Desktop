@@ -41,10 +41,12 @@ constexpr int kPagePadX = 24;
 constexpr int kPagePadY = 18;
 constexpr int kPagePadBottom = 20;
 constexpr int kPageGap = 12;
-constexpr int kCompactHeaderH = 64;      ///< 紧凑布局页头高度
-constexpr int kCompactPadX = 14;         ///< 紧凑布局页边距
-constexpr int kCompactPadY = 12;
-constexpr int kCompactPadBottom = 18;
+/* Compact (3.5") layout is the prototype metrics scaled by 1.15. */
+constexpr float kCompactScale = 1.15f;
+constexpr int kCompactHeaderH = 74;
+constexpr int kCompactPadX = 16;
+constexpr int kCompactPadY = 14;
+constexpr int kCompactPadBottom = 21;
 
 enum class Page
 {
@@ -163,6 +165,14 @@ struct App
 
     bool compact = false;                       ///< 小屏紧凑布局:无侧栏,分类入口页 + 带返回的页头
     bool compact_home = true;                   ///< 紧凑布局停在分类入口页
+    bool wide = false;                          ///< 7" 宽屏 / 1280x800
+    bool dense = false;                         ///< 7" 键鼠,较紧凑的桌面布局
+    int sidebar_w = kSidebarW;
+    int header_h = kHeaderH;
+    int page_pad_x = kPagePadX;
+    int page_pad_y = kPagePadY;
+    int page_pad_bottom = kPagePadBottom;
+    int nav_h = 44;
     Page current = Page::Display;
     Detail detail = Detail::None;
     std::string lang;
