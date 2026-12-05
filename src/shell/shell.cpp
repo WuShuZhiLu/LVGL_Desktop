@@ -1,14 +1,22 @@
 /**
  * @file    shell.cpp
- * @brief   桌面 Shell 实现
- * @version 0.2.0
- * @date    2026-11-23
+ * @brief   手机式桌面 Shell:顶部状态栏 + 中间应用图标 + 底部 dock
  */
-#include "shell.h"
-#include "core/app_mgr.h"
-#include "core/log.h"
+#include <ldesk/shell/shell.h>
+#include <ldesk/app/app_manager.h>
+#include <ldesk/core/log.h>
+#include <ldesk/font.h>
+#include <ldesk/i18n.h>
+#include <ldesk/settings.h>
+#include <ldesk/theme.h>
+#include <ldesk/ui/font.h>
+#include <ldesk/image.h>
 
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <ctime>
+#include <deque>
 
 namespace ldesk
 {
@@ -16,69 +24,372 @@ namespace ldesk
 namespace
 {
 
+lv_image_dsc_t g_wallpaper_dsc;
+ldesk_raw_image_t g_wallpaper_raw;
+
+void wallpaper_fade_cb(void *var, int32_t value)
+{
+    if (value < 0) value = 0;
+    if (value > 255) value = 255;
+    lv_obj_set_style_opa(static_cast<lv_obj_t *>(var), (lv_opa_t)value, 0);
+}
+
+void start_wallpaper_fade(lv_obj_t *wallpaper)
+{
+    if (wallpaper == nullptr) return;
+    lv_obj_set_style_opa(wallpaper, LV_OPA_TRANSP, 0);
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, wallpaper);
+    lv_anim_set_values(&anim, 0, 255);
+    lv_anim_set_duration(&anim, 220);
+    lv_anim_set_path_cb(&anim, lv_anim_path_ease_out);
+    lv_anim_set_exec_cb(&anim, wallpaper_fade_cb);
+    lv_anim_start(&anim);
+}
+
 struct ShellCtx
 {
     AppManager *mgr = nullptr;
     float scale = 1.0f;
-    lv_obj_t *launcher = nullptr;    ///< 启动器面板
-    lv_obj_t *task_apps = nullptr;   ///< 任务栏运行中应用区
-    lv_obj_t *clock_label = nullptr;
+    bool light = false;
+    lv_obj_t *content = nullptr;
+    lv_obj_t *icons = nullptr;
+    lv_obj_t *status = nullptr;
+    lv_obj_t *dock = nullptr;
+    lv_obj_t *wallpaper = nullptr;
+    lv_obj_t *clock = nullptr;
+    lv_obj_t *date = nullptr;
+    lv_timer_t *timer = nullptr;
+    lv_obj_t *dock_bubble = nullptr;
+    std::string dock_bubble_app;
+    std::string wallpaper_path;
 };
 
 ShellCtx g_shell;
 
 /**
- * @brief  刷新任务栏运行中应用按钮
- * @note   简单可靠:每秒重建一次按钮,应用规模小,开销可忽略
+ * @brief  LVGL 图像路径需要长期存活,这里保存本次会话中用到的路径
  */
-void taskbar_refresh()
+void add_to_focus_group(lv_obj_t *obj)
 {
-    lv_obj_clean(g_shell.task_apps);
-
-    for (const AppInfo &info : g_shell.mgr->apps())
+    lv_group_t *group = lv_group_get_default();
+    if (group != nullptr)
     {
-        if (!info.running())
-        {
-            continue;
-        }
-
-        lv_obj_t *btn = lv_button_create(g_shell.task_apps);
-        lv_obj_set_size(btn, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-
-        bool is_fg = (g_shell.mgr->foreground_app() != nullptr &&
-                     g_shell.mgr->foreground_app()->id == info.id);
-        lv_obj_t *label = lv_label_create(btn);
-        lv_label_set_text_fmt(label, "%s%s", info.name.c_str(), is_fg ? " ●" : "");
-
-        /* user_data 指向 m_apps 中的稳定条目,scan 完成后 vector 不再变动 */
-        lv_obj_add_event_cb(btn, [](lv_event_t *e)
-        {
-            const AppInfo *app = static_cast<const AppInfo *>(lv_event_get_user_data(e));
-            g_shell.mgr->foreground(app->id);
-        }, LV_EVENT_CLICKED, (void *)&info);
-
-        /* 前台应用附关闭按钮 */
-        if (is_fg)
-        {
-            lv_obj_t *close_btn = lv_button_create(g_shell.task_apps);
-            lv_obj_set_size(close_btn, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-            lv_obj_t *x = lv_label_create(close_btn);
-            lv_label_set_text(x, "✕");
-            lv_obj_add_event_cb(close_btn, [](lv_event_t *e)
-            {
-                AppInfo *fg = g_shell.mgr->foreground_app();
-                if (fg != nullptr)
-                {
-                    g_shell.mgr->close(fg->id);
-                }
-            }, LV_EVENT_CLICKED, nullptr);
-        }
+        lv_group_add_obj(group, obj);
     }
 }
 
 /**
- * @brief  时钟与任务栏周期刷新(1s)
+ * @brief 桌面视觉主题:颜色/圆角/间距/尺寸集中在这里
  */
+struct Theme
+{
+    static constexpr uint32_t status_bg = 0x0b0d10;
+    static constexpr uint32_t dock_bg   = 0x141414;
+    static constexpr uint32_t tile_bg   = 0x0a84ff;
+    static constexpr uint8_t status_opa = 40;
+    static constexpr uint8_t dock_opa   = 100;
+
+    static constexpr int status_h = 48;
+    static constexpr int dock_h   = 96;
+    static constexpr int dock_width_pct = 42; /* 70% * 60%: 40% shorter */
+    static constexpr int tile     = 64;
+    static constexpr int gap      = 16;
+    static constexpr int pad      = 16;
+    static constexpr int dock_radius = 28;
+    static constexpr int tile_radius  = 10;
+};
+
+lv_color_t text_color();
+
+/**
+ * @brief 应用显示名:优先翻译表(app.<id>),没有则用 manifest 名
+ */
+const char *app_label(const AppInfo &app)
+{
+    const std::string key = "app." + app.id;
+    const char *tr = ldesk_i18n_tr(key.c_str());
+    return (tr != key) ? tr : app.name.c_str();
+}
+
+/**
+ * @brief 创建应用图标:直接显示包内 PNG + 可选下方文字,不额外套纯色框
+ * @param show_label  false for dock icons (icons only)
+ */
+lv_obj_t *make_app_icon(lv_obj_t *parent, const AppInfo &app, bool show_label = true)
+{
+    const int tile = (int)(Theme::tile * g_shell.scale);
+    const int label_h = (int)(30 * g_shell.scale);
+    lv_obj_t *btn = lv_button_create(parent);
+    lv_obj_set_size(btn, tile, show_label ? tile + label_h : tile);
+    lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_all(btn, 0, 0);
+    lv_obj_set_style_pad_gap(btn, (int)(3 * g_shell.scale), 0);
+    lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(btn, 0, 0);
+    lv_obj_set_style_shadow_width(btn, 0, 0);
+    add_to_focus_group(btn);
+
+    bool shown = false;
+    if (!app.icon.empty() && !app.dir.empty())
+    {
+        const std::string path = "S:" + app.dir + "/" + app.icon;
+        lv_obj_t *img = lv_image_create(btn);
+        lv_image_set_src(img, path.c_str());
+        lv_obj_set_size(img, tile, tile);
+        lv_image_set_align(img, LV_IMAGE_ALIGN_STRETCH);
+        shown = true;
+    }
+    if (!shown)
+    {
+        lv_obj_t *label = lv_label_create(btn);
+        lv_label_set_text(label, app_label(app));
+        lv_obj_set_style_text_font(label, ldesk_ui_font(), 0);
+        lv_obj_set_style_text_color(label, text_color(), 0);
+    }
+
+    if (show_label)
+    {
+        lv_obj_t *text = lv_label_create(btn);
+        lv_label_set_text(text, app_label(app));
+        lv_obj_set_style_text_font(text, ldesk_ui_font(), 0);
+        lv_obj_set_style_text_color(text, text_color(), 0);
+    }
+    return btn;
+}
+
+lv_color_t text_color()
+{
+    return lv_color_hex(ldesk_theme_current()->text);
+}
+
+const lv_font_t *status_small_font()
+{
+    const lv_font_t *cjk = ldesk_app_font_cjk(16);
+    return cjk != nullptr ? cjk : &lv_font_montserrat_14;
+}
+
+void desktop_refresh();
+void dock_refresh();
+
+void dock_clear_bubble()
+{
+    if (g_shell.dock_bubble != nullptr)
+    {
+        if (lv_obj_is_valid(g_shell.dock_bubble))
+        {
+            lv_obj_delete(g_shell.dock_bubble);
+        }
+        g_shell.dock_bubble = nullptr;
+    }
+    g_shell.dock_bubble_app.clear();
+}
+
+void dock_close_bubble_cb(lv_event_t *e)
+{
+    auto *app = static_cast<AppInfo *>(lv_event_get_user_data(e));
+    lv_obj_t *bubble = static_cast<lv_obj_t *>(lv_event_get_target(e));
+    if (g_shell.dock_bubble == bubble)
+    {
+        g_shell.dock_bubble = nullptr;
+        g_shell.dock_bubble_app.clear();
+        /* Deferred: this callback is running inside the bubble's CLICKED event. */
+        lv_obj_delete_async(bubble);
+    }
+    if (app != nullptr && app->running() && g_shell.mgr != nullptr)
+    {
+        g_shell.mgr->close(app->id);
+    }
+    desktop_refresh();
+    dock_refresh();
+}
+
+void dock_show_bubble(const AppInfo &app, lv_obj_t *anchor)
+{
+    dock_clear_bubble();
+    if (anchor == nullptr || g_shell.mgr == nullptr) return;
+
+    lv_area_t area = {};
+    lv_obj_get_coords(anchor, &area);
+    const int size = (int)(34 * g_shell.scale);
+    const int gap = (int)(8 * g_shell.scale);
+    const int screen_w = lv_obj_get_width(lv_screen_active());
+    int x = (area.x1 + area.x2) / 2 - size / 2;
+    int y = area.y1 - size - gap;
+    if (x < 4) x = 4;
+    if (x + size > screen_w - 4) x = screen_w - size - 4;
+    if (y < 4) y = area.y2 + gap;
+
+    lv_obj_t *bubble = lv_button_create(lv_screen_active());
+    lv_obj_add_flag(bubble, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    lv_obj_set_size(bubble, size, size);
+    lv_obj_set_pos(bubble, x, y);
+    lv_obj_set_style_radius(bubble, 999, 0);
+    lv_obj_set_style_border_width(bubble, 0, 0);
+    lv_obj_set_style_pad_all(bubble, 0, 0);
+    lv_obj_set_style_bg_color(bubble, lv_color_hex(0xff3b30), 0);
+    lv_obj_set_style_bg_opa(bubble, LV_OPA_COVER, 0);
+    lv_obj_set_style_shadow_width(bubble, (int)(10 * g_shell.scale), 0);
+    lv_obj_set_style_shadow_opa(bubble, 60, 0);
+    lv_obj_set_style_shadow_color(bubble, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_shadow_offset_y(bubble, 2, 0);
+    lv_obj_t *mark = lv_label_create(bubble);
+    lv_label_set_text(mark, "×");
+    lv_obj_set_style_text_font(mark, ldesk_ui_font(), 0);
+    lv_obj_set_style_text_color(mark, lv_color_hex(0xffffff), 0);
+    lv_obj_center(mark);
+    lv_obj_move_foreground(bubble);
+
+    g_shell.dock_bubble = bubble;
+    g_shell.dock_bubble_app = app.id;
+    lv_obj_add_event_cb(bubble, dock_close_bubble_cb, LV_EVENT_CLICKED,
+                        const_cast<AppInfo *>(&app));
+}
+
+void dock_long_pressed(lv_event_t *e)
+{
+    auto *app = static_cast<AppInfo *>(lv_event_get_user_data(e));
+    if (app == nullptr || !app->running()) return;
+
+    /* Do not let the release open/foreground the app after a long press. */
+    lv_indev_t *indev = lv_indev_active();
+    if (indev != nullptr)
+    {
+        lv_indev_wait_release(indev);
+    }
+    dock_show_bubble(*app, static_cast<lv_obj_t *>(lv_event_get_target(e)));
+}
+
+void dock_dismiss_pressed(lv_event_t *)
+{
+    dock_clear_bubble();
+}
+
+void open_app(const std::string &id)
+{
+    if (g_shell.mgr == nullptr)
+    {
+        return;
+    }
+    AppInfo *app = nullptr;
+    for (const AppInfo &item : g_shell.mgr->apps())
+    {
+        if (item.id == id)
+        {
+            app = const_cast<AppInfo *>(&item);
+            break;
+        }
+    }
+    if (app == nullptr)
+    {
+        LDESK_LOGW("no app '%s' for dock/icon", id.c_str());
+        return;
+    }
+    if (app->running())
+    {
+        g_shell.mgr->foreground(app->id);
+    }
+    else
+    {
+        g_shell.mgr->launch(app->id);
+    }
+    desktop_refresh();
+    dock_refresh();
+}
+
+lv_obj_t *make_dock_button(lv_obj_t *parent, const AppInfo &app)
+{
+    lv_obj_t *btn = make_app_icon(parent, app, false);
+    if (!app.running())
+    {
+        return btn;
+    }
+
+    /* Small running indicator dot at the bottom of the icon. */
+    const int tile = (int)(Theme::tile * g_shell.scale);
+    const int dot = (int)(6 * g_shell.scale);
+    lv_obj_t *indicator = lv_obj_create(btn);
+    lv_obj_add_flag(indicator, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    lv_obj_clear_flag(indicator, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(indicator, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(indicator, dot, dot);
+    lv_obj_set_pos(indicator, (tile - dot) / 2, tile - dot - (int)(3 * g_shell.scale));
+    lv_obj_set_style_radius(indicator, 999, 0);
+    lv_obj_set_style_border_width(indicator, 0, 0);
+    lv_obj_set_style_bg_color(indicator, lv_color_hex(ldesk_theme_current()->accent), 0);
+    lv_obj_set_style_bg_opa(indicator, LV_OPA_COVER, 0);
+    return btn;
+}
+
+void desktop_refresh()
+{
+    if (g_shell.icons == nullptr || g_shell.mgr == nullptr)
+    {
+        return;
+    }
+    lv_obj_clean(g_shell.icons);
+
+    for (const AppInfo &info : g_shell.mgr->apps())
+    {
+        lv_obj_t *btn = make_app_icon(g_shell.icons, info);
+        lv_obj_set_width(btn, (int)(88 * g_shell.scale));
+
+        AppInfo *app = const_cast<AppInfo *>(&info);
+        lv_obj_add_event_cb(btn, [](lv_event_t *e)
+                            {
+                                auto *app = static_cast<AppInfo *>(lv_event_get_user_data(e));
+                                open_app(app->id);
+                            }, LV_EVENT_CLICKED, app);
+    }
+}
+
+void dock_refresh()
+{
+    if (g_shell.dock == nullptr || g_shell.mgr == nullptr)
+    {
+        return;
+    }
+    dock_clear_bubble();
+    lv_obj_clean(g_shell.dock);
+
+    /* dock 固定应用:由包 manifest 的 dock 字段决定 */
+    for (const AppInfo &info : g_shell.mgr->apps())
+    {
+        if (!info.dock)
+        {
+            continue;
+        }
+        lv_obj_t *btn = make_dock_button(g_shell.dock, info);
+        AppInfo *app = const_cast<AppInfo *>(&info);
+        lv_obj_add_event_cb(btn, [](lv_event_t *e)
+                            {
+                                auto *app = static_cast<AppInfo *>(lv_event_get_user_data(e));
+                                open_app(app->id);
+                            }, LV_EVENT_CLICKED, app);
+        lv_obj_add_event_cb(btn, dock_long_pressed, LV_EVENT_LONG_PRESSED, app);
+    }
+
+    /* 运行中但不在 dock 固定栏的应用 */
+    for (const AppInfo &info : g_shell.mgr->apps())
+    {
+        if (!info.running() || info.dock)
+        {
+            continue;
+        }
+        lv_obj_t *btn = make_dock_button(g_shell.dock, info);
+        AppInfo *app = const_cast<AppInfo *>(&info);
+        lv_obj_add_event_cb(btn, [](lv_event_t *e)
+                            {
+                                auto *app = static_cast<AppInfo *>(lv_event_get_user_data(e));
+                                open_app(app->id);
+                            }, LV_EVENT_CLICKED, app);
+        lv_obj_add_event_cb(btn, dock_long_pressed, LV_EVENT_LONG_PRESSED, app);
+    }
+}
+
 void shell_timer_cb(lv_timer_t *)
 {
     time_t now = time(nullptr);
@@ -86,121 +397,258 @@ void shell_timer_cb(lv_timer_t *)
     localtime_r(&now, &tm_buf);
     char text[16];
     strftime(text, sizeof(text), "%H:%M", &tm_buf);
-    lv_label_set_text(g_shell.clock_label, text);
-
-    taskbar_refresh();
-}
-
-/**
- * @brief  打开/关闭启动器
- */
-void launcher_toggle(bool show)
-{
-    if (show)
+    if (g_shell.clock != nullptr)
     {
-        lv_obj_remove_flag(g_shell.launcher, LV_OBJ_FLAG_HIDDEN);
-        /* 打开启动器时刷新应用列表 */
-        lv_obj_clean(lv_obj_get_child(g_shell.launcher, 0));
-        lv_obj_t *grid = lv_obj_get_child(g_shell.launcher, 0);
+        lv_label_set_text(g_shell.clock, text);
+    }
 
-        for (const AppInfo &info : g_shell.mgr->apps())
-        {
-            lv_obj_t *btn = lv_button_create(grid);
-            lv_obj_set_size(btn, 120 * g_shell.scale, 100 * g_shell.scale);
-
-            lv_obj_t *label = lv_label_create(btn);
-            lv_label_set_text_fmt(label, "%s\n%s", info.name.c_str(),
-                                  info.running() ? "(运行中)" : "");
-
-            lv_obj_add_event_cb(btn, [](lv_event_t *e)
-            {
-                const AppInfo *app = static_cast<const AppInfo *>(lv_event_get_user_data(e));
-                g_shell.mgr->launch(app->id);
-                launcher_toggle(false);
-            }, LV_EVENT_CLICKED, (void *)&info);
-        }
+    char date_text[32];
+    if (strncmp(ldesk_i18n_locale(), "zh", 2) == 0)
+    {
+        strftime(date_text, sizeof(date_text), "%Y年%m月%d日", &tm_buf);
     }
     else
     {
-        lv_obj_add_flag(g_shell.launcher, LV_OBJ_FLAG_HIDDEN);
+        strftime(date_text, sizeof(date_text), "%Y-%m-%d", &tm_buf);
+    }
+    if (g_shell.date != nullptr)
+    {
+        lv_label_set_text(g_shell.date, date_text);
     }
 }
 
 } /* namespace */
 
-lv_obj_t *shell_init(lv_obj_t *screen, AppManager *mgr, float scale)
+void shell_resize()
+{
+    lv_obj_t *screen = lv_screen_active();
+    const int32_t w = lv_obj_get_width(screen);
+    const int32_t h = lv_obj_get_height(screen);
+    const int status_h = (int)(56 * g_shell.scale);
+    const int dock_h = (int)(96 * g_shell.scale);
+
+    if (g_shell.wallpaper != nullptr)
+    {
+        lv_obj_set_size(g_shell.wallpaper, w, h);
+    }
+    if (g_shell.status != nullptr)
+    {
+        const int status_h = (int)(Theme::status_h * g_shell.scale);
+        lv_obj_set_size(g_shell.status, w, status_h);
+        lv_obj_set_pos(g_shell.status, 0, 0);
+    }
+    if (g_shell.content != nullptr)
+    {
+        lv_obj_set_size(g_shell.content, w, h - status_h - dock_h);
+        lv_obj_set_pos(g_shell.content, 0, status_h);
+    }
+    if (g_shell.dock != nullptr)
+    {
+        const int dock_w = w * Theme::dock_width_pct / 100;
+        lv_obj_set_size(g_shell.dock, dock_w, dock_h);
+        lv_obj_set_pos(g_shell.dock, (w - dock_w) / 2, h - dock_h - 8);
+    }
+}
+
+lv_obj_t *shell_init(lv_obj_t *screen, AppManager *mgr, float scale,
+                     const std::string &wallpaper)
 {
     g_shell.mgr = mgr;
     g_shell.scale = scale;
+    g_shell.dock_bubble = nullptr;
+    g_shell.dock_bubble_app.clear();
+    g_shell.wallpaper_path = wallpaper;
+    const ldesk_theme_t *th = ldesk_theme_current();
+    g_shell.light = !th->dark;
 
-    const int bar_h = (int)(48 * scale);
+    const int status_h = (int)(Theme::status_h * scale);
+    const int dock_h = (int)(Theme::dock_h * scale);
+    const int32_t w = lv_obj_get_width(screen);
+    const int32_t h = lv_obj_get_height(screen);
 
-    /* 根布局:内容区 + 底部任务栏 */
-    lv_obj_set_flex_flow(screen, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(screen, 0, 0);
-    lv_obj_set_style_bg_color(screen, lv_color_hex(0x0f1115), 0);
+    lv_obj_set_style_bg_opa(screen, LV_OPA_TRANSP, 0);
 
-    lv_obj_t *content = lv_obj_create(screen);
-    lv_obj_set_width(content, lv_pct(100));
-    lv_obj_set_flex_grow(content, 1);
-    lv_obj_set_style_pad_all(content, 0, 0);
-    lv_obj_set_style_border_width(content, 0, 0);
-    lv_obj_set_style_bg_color(content, lv_color_hex(0x0f1115), 0);
-
-    /* 启动器:内容区上的覆盖面板,默认隐藏 */
-    g_shell.launcher = lv_obj_create(content);
-    lv_obj_set_size(g_shell.launcher, lv_pct(100), lv_pct(100));
-    lv_obj_set_style_bg_color(g_shell.launcher, lv_color_hex(0x161a22), 0);
-    lv_obj_set_style_border_width(g_shell.launcher, 0, 0);
-    lv_obj_add_flag(g_shell.launcher, LV_OBJ_FLAG_HIDDEN);
-
-    lv_obj_t *grid = lv_obj_create(g_shell.launcher);
-    lv_obj_set_size(grid, lv_pct(100), lv_pct(100));
-    lv_obj_set_style_pad_all(grid, 20 * (int)scale, 0);
-    lv_obj_set_style_border_width(grid, 0, 0);
-    lv_obj_set_style_bg_opa(grid, LV_OPA_TRANSP, 0);
-    lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_SPACE_EVENLY);
-
-    /* 任务栏 */
-    lv_obj_t *bar = lv_obj_create(screen);
-    lv_obj_set_size(bar, lv_pct(100), bar_h);
-    lv_obj_set_style_pad_all(bar, 4 * (int)scale, 0);
-    lv_obj_set_style_border_width(bar, 0, 0);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(0x1c2029), 0);
-    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-    /* 启动按钮 */
-    lv_obj_t *start = lv_button_create(bar);
-    lv_obj_add_event_cb(start, [](lv_event_t *)
+    /* 壁纸铺满整屏,作为最底层 */
+    g_shell.wallpaper = lv_image_create(screen);
+    /* Decode/scale/crop outside LVGL: TJPGD cannot upscale horizontally, and
+       wallpaper files can be any size. ldesk_image_cover returns exactly w×h. */
+    if (ldesk_image_cover(wallpaper.c_str(), w, h, &g_wallpaper_raw) == LDESK_OK)
     {
-        launcher_toggle(lv_obj_has_flag(g_shell.launcher, LV_OBJ_FLAG_HIDDEN));
-    }, LV_EVENT_CLICKED, nullptr);
-    lv_obj_t *start_label = lv_label_create(start);
-    lv_label_set_text(start_label, "ldesk");
-    lv_obj_set_style_text_font(start_label, &lv_font_montserrat_14, 0);
+        g_wallpaper_dsc = {};
+        g_wallpaper_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+        g_wallpaper_dsc.header.cf = LV_COLOR_FORMAT_ARGB8888;
+        g_wallpaper_dsc.header.w = w;
+        g_wallpaper_dsc.header.h = h;
+        g_wallpaper_dsc.header.stride = w * 4;
+        g_wallpaper_dsc.data_size = (uint32_t)w * h * 4;
+        g_wallpaper_dsc.data = g_wallpaper_raw.data;
+        lv_image_set_src(g_shell.wallpaper, &g_wallpaper_dsc);
+    }
+    else
+    {
+        const std::string source = "S:" + wallpaper;
+        lv_image_set_src(g_shell.wallpaper, source.c_str());
+    }
+    lv_obj_set_size(g_shell.wallpaper, w, h);
+    lv_obj_set_pos(g_shell.wallpaper, 0, 0);
+    lv_obj_clear_flag(g_shell.wallpaper, LV_OBJ_FLAG_CLICKABLE);
+    lv_image_set_align(g_shell.wallpaper, LV_IMAGE_ALIGN_CENTER);
+    lv_obj_move_to_index(g_shell.wallpaper, 0);
+    start_wallpaper_fade(g_shell.wallpaper);
 
-    /* 运行中应用区 */
-    g_shell.task_apps = lv_obj_create(bar);
-    lv_obj_set_flex_grow(g_shell.task_apps, 1);
-    lv_obj_set_height(g_shell.task_apps, lv_pct(100));
-    lv_obj_set_style_pad_all(g_shell.task_apps, 0, 0);
-    lv_obj_set_style_border_width(g_shell.task_apps, 0, 0);
-    lv_obj_set_style_bg_opa(g_shell.task_apps, LV_OPA_TRANSP, 0);
-    lv_obj_set_flex_flow(g_shell.task_apps, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(g_shell.task_apps, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
+    /* 顶部状态栏:半透明深色 */
+    g_shell.status = lv_obj_create(screen);
+    lv_obj_clear_flag(g_shell.status, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(g_shell.status, w, status_h);
+    lv_obj_set_pos(g_shell.status, 0, 0);
+    lv_obj_set_style_pad_all(g_shell.status, 0, 0);
+    lv_obj_set_style_radius(g_shell.status, 0, 0);
+    lv_obj_set_style_border_width(g_shell.status, 0, 0);
+    lv_obj_set_style_bg_color(g_shell.status, lv_color_hex(th->surface), 0);
+    lv_obj_set_style_bg_opa(g_shell.status, 40, 0);
+    lv_obj_set_style_pad_left(g_shell.status, 8, 0);
+    lv_obj_set_style_pad_right(g_shell.status, 8, 0);
+    lv_obj_set_flex_flow(g_shell.status, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(g_shell.status, LV_FLEX_ALIGN_SPACE_BETWEEN,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_add_event_cb(g_shell.status, dock_dismiss_pressed, LV_EVENT_PRESSED, nullptr);
 
-    /* 时钟 */
-    g_shell.clock_label = lv_label_create(bar);
-    lv_obj_set_style_text_font(g_shell.clock_label, &lv_font_montserrat_14, 0);
-    lv_label_set_text(g_shell.clock_label, "--:--");
+    lv_obj_t *status_left = lv_obj_create(g_shell.status);
+    lv_obj_remove_style_all(status_left);
+    lv_obj_set_size(status_left, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(status_left, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(status_left, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(status_left, 10, 0);
 
-    taskbar_refresh();
-    lv_timer_create(shell_timer_cb, 1000, nullptr);
-    return content;
+    g_shell.clock = lv_label_create(status_left);
+    lv_label_set_text(g_shell.clock, "--:--");
+    lv_obj_set_style_text_font(g_shell.clock, ldesk_ui_font(), 0);
+    lv_obj_set_style_text_color(g_shell.clock, text_color(), 0);
+
+    g_shell.date = lv_label_create(status_left);
+    lv_label_set_text(g_shell.date, "");
+    lv_obj_set_style_text_font(g_shell.date, status_small_font(), 0);
+    lv_obj_set_style_text_color(
+        g_shell.date, lv_color_hex(ldesk_theme_current()->text_dim), 0);
+
+    /* 右上角电池指示 */
+    lv_obj_t *battery = lv_obj_create(g_shell.status);
+    lv_obj_set_size(battery, 28, 14);
+    lv_obj_set_style_radius(battery, 3, 0);
+    lv_obj_set_style_border_width(battery, 2, 0);
+    lv_obj_set_style_border_color(battery, text_color(), 0);
+    lv_obj_set_style_bg_color(battery, text_color(), 0);
+    lv_obj_set_style_pad_all(battery, 2, 0);
+    lv_obj_t *cap = lv_obj_create(battery);
+    lv_obj_set_size(cap, 4, 8);
+    lv_obj_set_pos(cap, 28, 3);
+    lv_obj_set_style_radius(cap, 1, 0);
+    lv_obj_set_style_border_width(cap, 0, 0);
+    lv_obj_set_style_bg_color(cap, text_color(), 0);
+
+    /* 中间桌面:图标层 + 应用容器层 */
+    g_shell.content = lv_obj_create(screen);
+    lv_obj_clear_flag(g_shell.content, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(g_shell.content, w, h - status_h - dock_h);
+    lv_obj_set_pos(g_shell.content, 0, status_h);
+    lv_obj_set_style_pad_all(g_shell.content, 0, 0);
+    lv_obj_set_style_radius(g_shell.content, 0, 0);
+    lv_obj_set_style_border_width(g_shell.content, 0, 0);
+    lv_obj_set_style_bg_opa(g_shell.content, LV_OPA_TRANSP, 0);
+
+    g_shell.icons = lv_obj_create(g_shell.content);
+    lv_obj_clear_flag(g_shell.icons, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(g_shell.icons, lv_pct(100), lv_pct(100));
+    lv_obj_set_pos(g_shell.icons, 0, 0);
+    lv_obj_set_style_pad_all(g_shell.icons, (int)(Theme::pad * scale), 0);
+    lv_obj_set_style_pad_gap(g_shell.icons, (int)(Theme::gap * scale), 0);
+    lv_obj_set_style_radius(g_shell.icons, 0, 0);
+    lv_obj_set_style_border_width(g_shell.icons, 0, 0);
+    lv_obj_set_style_bg_opa(g_shell.icons, LV_OPA_TRANSP, 0);
+    lv_obj_set_flex_flow(g_shell.icons, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(g_shell.icons, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_add_event_cb(g_shell.content, dock_dismiss_pressed, LV_EVENT_PRESSED, nullptr);
+
+    /* 底部 dock */
+    g_shell.dock = lv_obj_create(screen);
+    lv_obj_clear_flag(g_shell.dock, LV_OBJ_FLAG_SCROLLABLE);
+    const int dock_w = w * Theme::dock_width_pct / 100;
+    lv_obj_set_size(g_shell.dock, dock_w, dock_h);
+    lv_obj_set_pos(g_shell.dock, (w - dock_w) / 2, h - dock_h - 8);
+    lv_obj_set_style_pad_all(g_shell.dock, (int)(8 * scale), 0);
+    lv_obj_set_style_pad_gap(g_shell.dock, (int)(Theme::gap * scale), 0);
+    lv_obj_set_style_radius(g_shell.dock, th->radius * 2, 0);
+    lv_obj_set_style_border_width(g_shell.dock, 0, 0);
+    lv_obj_set_style_bg_color(g_shell.dock, lv_color_hex(th->surface), 0);
+    lv_obj_set_style_bg_opa(g_shell.dock, th->dark ? 100 : 210, 0);
+    lv_obj_set_flex_flow(g_shell.dock, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(g_shell.dock, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_add_event_cb(g_shell.dock, dock_dismiss_pressed, LV_EVENT_PRESSED, nullptr);
+
+    desktop_refresh();
+    dock_refresh();
+    LDESK_LOGI("shell: screen=%dx%d status=%d content=%dx%d dock=%dx%d",
+               (int)w, (int)h, status_h, (int)w,
+               (int)(h - status_h - dock_h), dock_w, dock_h);
+    g_shell.timer = lv_timer_create(shell_timer_cb, 1000, nullptr);
+    shell_timer_cb(nullptr);
+    return g_shell.content;
 }
 
+void shell_reload()
+{
+    if (g_shell.mgr == nullptr)
+    {
+        return;
+    }
+    AppManager *mgr = g_shell.mgr;
+    const float scale = g_shell.scale;
+
+    if (g_shell.timer != nullptr)
+    {
+        lv_timer_delete(g_shell.timer);
+        g_shell.timer = nullptr;
+    }
+    g_shell.dock_bubble = nullptr;
+    g_shell.dock_bubble_app.clear();
+    lv_obj_clean(lv_screen_active());
+
+    ldesk_settings_init(nullptr);
+    ldesk_i18n_init(nullptr, ldesk_settings_get("i18n.locale", "zh_CN"));
+    ldesk_theme_load(nullptr);
+
+    const char *saved = ldesk_settings_get("ui.wallpaper", "");
+    const std::string wallpaper = saved[0] != '\0' ? saved : g_shell.wallpaper_path;
+    shell_init(lv_screen_active(), mgr, scale, wallpaper);
+    mgr->init(g_shell.content);
+}
+
+namespace
+{
+void close_foreground_async(void *)
+{
+    if (g_shell.mgr == nullptr)
+    {
+        return;
+    }
+    AppInfo *app = g_shell.mgr->foreground_app();
+    if (app != nullptr)
+    {
+        const std::string id = app->id;
+        g_shell.mgr->close(id);
+    }
+    desktop_refresh();
+    dock_refresh();
+}
+} /* namespace */
+
+extern "C" void ldesk_app_request_close(void)
+{
+    /* 在 LVGL 事件回调返回后删除容器/卸载模块,避免删掉正在执行的代码 */
+    lv_async_call(close_foreground_async, nullptr);
+}
 } /* namespace ldesk */

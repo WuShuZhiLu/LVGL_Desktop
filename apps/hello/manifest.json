@@ -1,5 +1,0 @@
-{
-    "id": "hello",
-    "name": "Hello",
-    "entry": "libhello.so"
-}
