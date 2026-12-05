@@ -149,14 +149,14 @@ rotation = 0            ; 用户视角顺时针:0/90/180/270
 生成:
 
 ```text
-dist/ldesk-0.1.0-aarch64.tar
-dist/ldesk-0.1.0-aarch64.tar.sha256
+dist/ldesk-0.2.0-aarch64.tar
+dist/ldesk-0.2.0-aarch64.tar.sha256
 ```
 
 用**普通 tar,不依赖 gzip**。包内是自包含布局:
 
 ```text
-ldesk-0.1.0-aarch64/
+ldesk-0.2.0-aarch64/
   install.sh / clean.sh / uninstall.sh   # 板机本地执行
   common.sh
   deploy.ini                             # 板机路径与策略
@@ -172,10 +172,10 @@ ldesk-0.1.0-aarch64/
 用普通用户 scp 到板机即可,脚本在板机本地用 sudo 提权访问 `/etc`、`/usr/local/bin`、`/opt`:
 
 ```bash
-scp dist/ldesk-0.1.0-aarch64.tar <板机用户>@<BOARD_IP>:~/
+scp dist/ldesk-0.2.0-aarch64.tar <板机用户>@<BOARD_IP>:~/
 # 在板机上:
-tar -xf ~/ldesk-0.1.0-aarch64.tar -C ~/
-cd ~/ldesk-0.1.0-aarch64
+tar -xf ~/ldesk-0.2.0-aarch64.tar -C ~/
+cd ~/ldesk-0.2.0-aarch64
 ./install.sh          # 只安装包内新内容
 ./clean.sh            # 清除之前版本的全部内容(应用数据保留);升级先 clean 再 install
 ./uninstall.sh        # 卸载

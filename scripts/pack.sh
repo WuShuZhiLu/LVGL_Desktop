@@ -5,8 +5,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+VERSION="$(sed -n 's/^project(ldesk VERSION \([0-9][0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt")"
+VERSION="${VERSION:-0.2.0}"
 BUILD_DIR="$ROOT/build"
-VERSION="0.1.0"
 ARCH="aarch64"
 DIST_DIR="$ROOT/dist"
 NAME="ldesk-${VERSION}-${ARCH}"
