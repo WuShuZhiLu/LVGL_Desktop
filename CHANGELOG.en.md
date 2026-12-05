@@ -1,0 +1,115 @@
+# Changelog
+
+[简体中文](./CHANGELOG.md)
+
+This file is maintained by hand; the release process quotes the corresponding
+version section as the release notes.
+
+Format:
+
+- `## Unreleased` always stays at the top and records the next release's
+  additions, fixes and changes.
+- When releasing, rename `## Unreleased` to `## vX.Y.Z - YYYY-MM-DD` and add a
+  fresh empty `## Unreleased` above it.
+- Group entries by Added / Fixed / Improved / Docs / Refactored / Other.
+- Versions follow semantic versioning: features bump minor, fixes bump patch.
+
+## Unreleased
+
+### Added
+
+- Land the Settings compact layout at 1.15×; continue aligning the Shell, file
+  manager and terminal with the prototypes.
+
+## v0.1.0 - 2026-12-05
+
+### Added
+
+**Desktop Shell**
+
+- DRM/KMS and fbdev backends; the 480×800 DSI panel is rotated to an 800×480
+  logical canvas with double buffering and scanout preservation.
+- Status bar (time, date, battery/network), wallpaper, desktop icons and dock.
+- App registry plus a separate `ldesk-app-host` process; apps hand DRM
+  master/input back to the Shell on exit.
+- Runtime theme, language and wallpaper switching; only the necessary parts of
+  the Shell are rebuilt.
+
+**Settings**
+
+- Display, theme, wallpaper, language, hardware, network, about and debug pages.
+- Async hardware/network loading; `nm`/`none` capability detection.
+- 3.5″ compact layout (category grid + single-column pages + back arrow) and a
+  7″/wide sidebar layout.
+- Debug page: MJPEG-over-HTTP desktop casting toggle, status and URL.
+
+**File manager**
+
+- Places/favorites/history, create/rename/delete, hidden files, Root mode,
+  image/text preview.
+- Phone / 7″ / wide layouts; icon and row sizing follows physical size and
+  input method.
+- Follow-finger edge back, bottom home, rebound on short drags, and vertical
+  edge drags leave scrolling to the list.
+
+**Terminal**
+
+- Multi-tab terminal, command execution, transcript scrolling, software and
+  hardware keyboards, about sheet.
+- Responsive phone / 7″ / wide layouts.
+
+**Input and gestures**
+
+- libinput only at runtime (no evdev fallback); touch axis swap/invert and
+  automatic enumeration.
+- File manager, Settings and Terminal share one follow-finger controller
+  (`swipe_gesture.h`).
+- Long-press a running dock icon to show the close bubble; dock is icon-only.
+
+**Casting**
+
+- `ldesk-cast` daemon reads `/dev/shm/ldesk-screen` and serves MJPEG over HTTP
+  on port 8099.
+- The shared-memory header carries width, height, stride, pixel format, slot
+  count and `slot_bytes`; size is derived from the actual frame, never hard-coded
+  to 800×480×4.
+- The active display process (Shell or app-host) publishes the scanout; casting
+  survives app switches.
+
+**Packaging and deployment**
+
+- aarch64 package, `install.sh` / `uninstall.sh` / `clean.sh`, libinput runtime
+  and 1.20.0 quirks.
+- App manifest versions are independent from the system version; the system
+  version is shown only in About.
+
+### Fixed
+
+- libinput no longer queries coordinates for `TOUCH_UP`/`TOUCH_CANCEL`; release
+  coordinates are cached per slot, removing the `client bug` and `(0,0)`
+  releases.
+- Installed libinput 1.20.0 quirks to `/usr/share/libinput`, removing
+  `failed to find data files`.
+- Fixed Shell heap corruption caused by deleting the active LVGL indev during
+  app switches.
+- Fixed app-host dangling DELETE callbacks by deleting the widget tree before
+  `dlclose`.
+- Fixed CJK font baselines, icon scaling overflow, clock styling and preset
+  selection inversion.
+- Fixed stale package cleanup and inconsistent installer paths.
+
+### Improved
+
+- `LV_DEF_REFR_PERIOD=16`, ~60Hz input and rendering.
+- App switches preserve the previous scanout instead of flashing black.
+- Dedicated input polling thread; mouse coordinates follow screen rotation.
+- Async page loading keeps hardware/network data off the first-frame path.
+
+### Docs
+
+- Architecture, protocol, build, hardware test, UI design and three HTML
+  prototypes.
+- SDK-less aarch64 build, qemu app-host diagnostics and the board handoff
+  checklist.
+
+[v0.1.0]: 80a8a48
