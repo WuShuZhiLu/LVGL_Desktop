@@ -3,9 +3,9 @@
  * @brief   Shared-memory frame publication/consumption
  */
 #include <ldesk/cast/frame_shm.h>
+#include <ldesk/core/log.h>
 
 #include <cerrno>
-#include <cstdio>
 #include <cstring>
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -139,7 +139,7 @@ private:
         void *base = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, m_fd, 0);
         if (base == MAP_FAILED)
         {
-            fprintf(stderr, "ldesk-cast: mmap shm failed: %s\n", strerror(errno));
+            LDESK_LOGE("cast: mmap shm failed: %s", strerror(errno));
             return false;
         }
         m_base = base;

@@ -7,6 +7,7 @@
  * survives app switches and never touches DRM master.
  */
 #include <ldesk/cast/frame_shm.h>
+#include <ldesk/core/log.h>
 
 #include <arpa/inet.h>
 #include <cerrno>
@@ -282,9 +283,11 @@ int main(int argc, char **argv)
     }
     if (g_port <= 0 || g_port > 65535) g_port = 8099;
 
+    ldesk::log_init("/etc/ldesk/zlog.conf", "zlog.conf");
+
     if (is_running(kPidFile))
     {
-        fprintf(stderr, "ldesk-cast: already running\n");
+        LDESK_LOGI("ldesk-cast: already running");
         return 1;
     }
 
@@ -298,7 +301,7 @@ int main(int argc, char **argv)
     g_listen_fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (g_listen_fd < 0)
     {
-        fprintf(stderr, "ldesk-cast: socket failed: %s\n", strerror(errno));
+        LDESK_LOGE("ldesk-cast: socket failed: %s", strerror(errno));
         return 1;
     }
     int one = 1;
@@ -310,13 +313,13 @@ int main(int argc, char **argv)
     addr.sin_port = htons((uint16_t)g_port);
     if (bind(g_listen_fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) != 0)
     {
-        fprintf(stderr, "ldesk-cast: bind %d failed: %s\n", g_port,
+        LDESK_LOGE("ldesk-cast: bind %d failed: %s", g_port,
                 strerror(errno));
         return 1;
     }
     if (listen(g_listen_fd, 8) != 0)
     {
-        fprintf(stderr, "ldesk-cast: listen failed: %s\n", strerror(errno));
+        LDESK_LOGE("ldesk-cast: listen failed: %s", strerror(errno));
         return 1;
     }
 
@@ -327,7 +330,7 @@ int main(int argc, char **argv)
         fclose(pid);
     }
 
-    fprintf(stderr, "ldesk-cast: http://%s:%d/\n", local_ip().c_str(), g_port);
+    LDESK_LOGI("ldesk-cast: http://%s:%d/", local_ip().c_str(), g_port);
 
     while (g_running)
     {
@@ -346,5 +349,6 @@ int main(int argc, char **argv)
 
     if (g_listen_fd >= 0) close(g_listen_fd);
     unlink(kPidFile);
+    ldesk::log_deinit();
     return 0;
 }

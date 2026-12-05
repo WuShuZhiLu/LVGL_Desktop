@@ -9,6 +9,7 @@
 #include <ldesk_build_info.h>
 #include <ldesk/core/conf.h>
 #include <ldesk/core/crash.h>
+#include <ldesk/core/log.h>
 #include <ldesk/display/display_backend.h>
 #include <ldesk/input/input_router.h>
 #include <ldesk/settings.h>
@@ -125,14 +126,14 @@ bool load_app(const char *so_path)
     void *handle = dlopen(so_path, RTLD_NOW | RTLD_LOCAL);
     if (handle == nullptr)
     {
-        fprintf(stderr, "app-host: dlopen %s failed: %s\n", so_path, dlerror());
+        LDESK_LOGE("app-host: dlopen %s failed: %s", so_path, dlerror());
         return false;
     }
     using AppMain = int (*)(lv_obj_t *);
     auto entry = (AppMain)dlsym(handle, "ldesk_app_main");
     if (entry == nullptr)
     {
-        fprintf(stderr, "app-host: no ldesk_app_main\n");
+        LDESK_LOGE("app-host: no ldesk_app_main");
         dlclose(handle);
         return false;
     }
@@ -142,19 +143,19 @@ bool load_app(const char *so_path)
     lv_obj_set_style_pad_all(parent, 0, 0);
     lv_obj_set_style_border_width(parent, 0, 0);
     lv_obj_set_style_bg_opa(parent, LV_OPA_TRANSP, 0);
-    fprintf(stderr, "app-host: entering ldesk_app_main\n");
+    LDESK_LOGI("app-host: entering ldesk_app_main");
     const int main_result = entry(parent);
-    fprintf(stderr, "app-host: ldesk_app_main returned %d\n", main_result);
+    LDESK_LOGI("app-host: ldesk_app_main returned %d", main_result);
     if (main_result != 0)
     {
-        fprintf(stderr, "app-host: ldesk_app_main failed\n");
+        LDESK_LOGE("app-host: ldesk_app_main failed");
         lv_obj_delete(parent);
         dlclose(handle);
         return false;
     }
     g_handle = handle;
     g_parent = parent;
-    fprintf(stderr, "app-host: screen=%dx%d parent=%dx%d rotation=%d\n",
+    LDESK_LOGI("app-host: screen=%dx%d parent=%dx%d rotation=%d",
             (int)lv_obj_get_width(lv_screen_active()),
             (int)lv_obj_get_height(lv_screen_active()),
             (int)lv_obj_get_width(parent), (int)lv_obj_get_height(parent),
@@ -258,15 +259,16 @@ extern "C" void ldesk_app_request_close(void)
 
 int main()
 {
+    ldesk::log_init("/etc/ldesk/zlog.conf", "zlog.conf");
     ldesk_install_crash_handlers("ldesk-app-host");
 
     const std::string so_path = env_str("LDESK_APP_SO", "");
     if (so_path.empty())
     {
-        fprintf(stderr, "app-host: LDESK_APP_SO not set\n");
+        LDESK_LOGE("app-host: LDESK_APP_SO not set");
         return 1;
     }
-    fprintf(stderr, "app-host: start so=%s\n", so_path.c_str());
+    LDESK_LOGI("app-host: start so=%s", so_path.c_str());
     {
         const char *fd_text = getenv("LDESK_EXIT_FD");
         if (fd_text != nullptr) g_exit_fd = atoi(fd_text);
@@ -300,7 +302,7 @@ int main()
     auto backend = ldesk::create_display_backend(display);
     if (backend == nullptr)
     {
-        fprintf(stderr, "app-host: display backend unavailable\n");
+        LDESK_LOGE("app-host: display backend unavailable");
         return 1;
     }
     backend->acquire();
@@ -310,10 +312,10 @@ int main()
     lv_display_t *disp = backend->create_display();
     if (disp == nullptr)
     {
-        fprintf(stderr, "app-host: create display failed\n");
+        LDESK_LOGE("app-host: create display failed");
         return 1;
     }
-    fprintf(stderr, "app-host: display ready %dx%d rotation=%d\n",
+    LDESK_LOGI("app-host: display ready %dx%d rotation=%d",
             (int)lv_display_get_horizontal_resolution(disp),
             (int)lv_display_get_vertical_resolution(disp),
             (int)lv_display_get_rotation(disp));
@@ -326,14 +328,15 @@ int main()
 
     ldesk::InputRouter router;
     const bool sim_mode = getenv("LDESK_APP_HOST_SIM") != nullptr;
-    if (!sim_mode && !router.init(input, backend->width(), backend->height()))
+    if (!sim_mode && !router.init(input, backend->width(), backend->height(),
+                   display.rotation))
     {
-        fprintf(stderr, "app-host: input init failed\n");
+        LDESK_LOGE("app-host: input init failed");
         return 1;
     }
     if (!sim_mode)
     {
-        fprintf(stderr, "app-host: input ready mouse=%d keyboard=%d\n",
+        LDESK_LOGI("app-host: input ready mouse=%d keyboard=%d",
                 router.has_mouse() ? 1 : 0, router.has_keyboard() ? 1 : 0);
         setenv("LDESK_HAS_MOUSE", router.has_mouse() ? "1" : "0", 1);
         setenv("LDESK_HAS_KEYBOARD", router.has_keyboard() ? "1" : "0", 1);
@@ -345,7 +348,7 @@ int main()
         setenv("LDESK_HAS_KEYBOARD", "1", 1);
     }
 
-    fprintf(stderr, "app-host: loading app %s\n", so_path.c_str());
+    LDESK_LOGI("app-host: loading app %s", so_path.c_str());
     if (!load_app(so_path.c_str()))
     {
         router.deinit();
@@ -354,12 +357,12 @@ int main()
     }
     if (sim_mode)
     {
-        fprintf(stderr, "app-host: intro animation start\n");
+        LDESK_LOGD("app-host: intro animation start");
     }
     start_intro_animation(g_parent);
     if (sim_mode)
     {
-        fprintf(stderr, "app-host: intro animation done\n");
+        LDESK_LOGD("app-host: intro animation done");
     }
     const uint32_t sim_exit_ms = (uint32_t)env_int("LDESK_APP_HOST_SIM_EXIT_MS", 4000);
     const auto sim_start = std::chrono::steady_clock::now();
@@ -381,12 +384,12 @@ int main()
         if (g_close_requested == 2) break;
         if (sim_mode)
         {
-            fprintf(stderr, "app-host: frame %d begin\n", sim_frame);
+            LDESK_LOGD("app-host: frame %d begin", sim_frame);
         }
         const uint32_t wait_ms = lv_timer_handler();
         if (sim_mode)
         {
-            fprintf(stderr, "app-host: frame %d done (wait=%u)\n",
+            LDESK_LOGD("app-host: frame %d done (wait=%u)",
                     sim_frame++, wait_ms);
         }
         /* app-host owns the evdev fds; the Shell's poll loop is not running
@@ -404,7 +407,7 @@ int main()
 
     if (sim_mode)
     {
-        fprintf(stderr, "app-host: loop exited\n");
+        LDESK_LOGI("app-host: loop exited");
     }
     hand_back_display(backend.get());
 
@@ -413,9 +416,9 @@ int main()
         auto deinit = (AppDeinit)dlsym(g_handle, "ldesk_app_deinit");
         if (deinit != nullptr)
         {
-            if (sim_mode) fprintf(stderr, "app-host: app deinit begin\n");
+            if (sim_mode) LDESK_LOGD("app-host: app deinit begin");
             deinit();
-            if (sim_mode) fprintf(stderr, "app-host: app deinit done\n");
+            if (sim_mode) LDESK_LOGD("app-host: app deinit done");
         }
     }
     /* Delete the widget tree while the app .so is still mapped: LVGL sends
@@ -423,16 +426,16 @@ int main()
        .so first leaves those callback pointers dangling. */
     if (g_parent != nullptr)
     {
-        if (sim_mode) fprintf(stderr, "app-host: delete parent begin\n");
+        if (sim_mode) LDESK_LOGD("app-host: delete parent begin");
         lv_obj_delete(g_parent);
         g_parent = nullptr;
-        if (sim_mode) fprintf(stderr, "app-host: delete parent done\n");
+        if (sim_mode) LDESK_LOGD("app-host: delete parent done");
     }
     if (g_handle != nullptr)
     {
         dlclose(g_handle);
         g_handle = nullptr;
-        if (sim_mode) fprintf(stderr, "app-host: app dlclose done\n");
+        if (sim_mode) LDESK_LOGD("app-host: app dlclose done");
     }
 
     router.deinit();
