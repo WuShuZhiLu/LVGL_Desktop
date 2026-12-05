@@ -1,0 +1,15 @@
+{
+    "schema_version": 1,
+    "id": "terminal",
+    "name": "Terminal",
+    "version": "0.1.0",
+    "runtime_abi": 1,
+    "entry": "libterminal.so",
+    "icon": "resources/icon.png",
+    "icon_color": "#2e7d32",
+    "dock": true,
+    "permissions": [],
+    "min_width": 320,
+    "min_height": 240,
+    "autostart": false
+}

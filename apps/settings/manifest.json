@@ -1,0 +1,15 @@
+{
+    "schema_version": 1,
+    "id": "settings",
+    "name": "Settings",
+    "version": "0.1.0",
+    "runtime_abi": 1,
+    "entry": "libsettings.so",
+    "icon": "resources/icon.png",
+    "icon_color": "#1565c0",
+    "dock": true,
+    "permissions": [],
+    "min_width": 320,
+    "min_height": 240,
+    "autostart": false
+}
