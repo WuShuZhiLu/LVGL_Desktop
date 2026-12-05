@@ -19,9 +19,14 @@
 
   const PRESETS = {
     small: {
-      w: 800, h: 480, diag: 3.5, mode: "compact",
+      w: 800, h: 480, diag: 3.5, mode: "compact", orientation: "landscape",
       name: "DSI-1 · 480 × 800 · 90°",
       logical: "logical 800 × 480 · 3.5″",
+    },
+    portrait: {
+      w: 480, h: 800, diag: 3.5, mode: "compact", orientation: "portrait",
+      name: "DSI-1 · 480 × 800 · 0°",
+      logical: "logical 480 × 800 · 3.5″",
     },
     pad: {
       w: 800, h: 600, diag: 7.0, mode: "desk",
@@ -50,6 +55,8 @@
     lang: "zh",
     theme: "dark",
     page: "display",
+    rotation: 90,
+    savedRotation: 90,
     detail: null,
     wallpaper: "tide",
     brightness: 65,
@@ -133,6 +140,19 @@
   function preset() { return PRESETS[state.preset]; }
   function isCompact() { return preset().mode === "compact"; }
   function isWide() { return state.preset === "wide"; }
+  function isPortrait() { return preset().orientation === "portrait"; }
+  function rotationLandscape(rotation = state.savedRotation) {
+    return rotation === 90 || rotation === 270;
+  }
+  function panelSize() {
+    return (state.preset === "small" || state.preset === "portrait")
+      ? { w: 480, h: 800 }
+      : { w: preset().w, h: preset().h };
+  }
+  function logicalSize(rotation = state.savedRotation) {
+    const p = panelSize();
+    return rotationLandscape(rotation) ? { w: p.h, h: p.w } : { w: p.w, h: p.h };
+  }
 
   function t(key, vars) {
     return tr(state.lang, key, vars);
@@ -196,6 +216,10 @@
   function parseParams() {
     const p = new URLSearchParams(window.location.search);
     if (PRESETS[p.get("preset")]) state.preset = p.get("preset");
+    state.rotation = state.preset === "portrait" ? 0 : 90;
+    state.savedRotation = state.rotation;
+    const savedRotation = Number.parseInt(p.get("rotation"), 10);
+    if ([0, 90, 180, 270].includes(savedRotation)) state.savedRotation = savedRotation;
     state.compactHome = isCompact() && p.get("cpage") !== "1";
     state.lang = p.get("lang") === "en" ? "en" : "zh";
     state.theme = p.get("theme") === "light" ? "light" : "dark";
@@ -242,6 +266,7 @@
     el.screen.dataset.view = state.appOpen ? "app" : "desktop";
     el.screen.dataset.preset = state.preset;
     el.screen.dataset.mode = preset().mode;
+    el.screen.dataset.orientation = preset().orientation || "landscape";
     el.screen.classList.toggle("force-controls", state.forceControls);
     el.screen.dataset.wallpaperTone = currentWallpaper().tone;
     document.documentElement.lang = state.lang === "zh" ? "zh-CN" : "en";
@@ -261,6 +286,7 @@
     if (state.brightness !== 65) p.set("brightness", String(state.brightness));
     if (!state.hw.swapEnabled) p.set("swap", "off");
     if (state.wallpaper !== "tide") p.set("wallpaper", state.wallpaper);
+    if (state.savedRotation !== state.rotation) p.set("rotation", String(state.savedRotation));
     if (state.page === "hardware" && state.detail) p.set("detail", state.detail);
     if (state.netTab === "wired") p.set("nettab", "wired");
     if (!state.appOpen) p.set("state", "desktop");
@@ -467,20 +493,50 @@
   }
 
   function rotationSvg() {
-    return `<svg viewBox="0 0 166 150" role="img" aria-label="480 × 800 panel rotated 90 degrees to 800 × 480">
+    const physical = panelSize();
+    const logical = logicalSize();
+    const land = rotationLandscape();
+    const boxW = land ? 62 : 38;
+    const boxH = land ? 38 : 62;
+    const boxX = land ? 98 : 110;
+    const boxY = land ? 38 : 28;
+    const valueY = boxY + boxH + 10;
+    return `<svg viewBox="0 0 166 150" role="img" aria-label="${physical.w} × ${physical.h} panel rotated ${state.savedRotation} degrees to ${logical.w} × ${logical.h}">
       <text class="lbl" x="2" y="8">${t("display.diagramPhysical")}</text>
       <rect x="8" y="22" width="46" height="78" rx="3" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2"/>
-      <text class="val" x="31" y="112" text-anchor="middle">480 × 800</text>
+      <text class="val" x="31" y="112" text-anchor="middle">${physical.w} × ${physical.h}</text>
       <path d="M62 57 C 71 46, 78 46, 87 57" fill="none" stroke="var(--accent)" stroke-width="1.2" stroke-linecap="round"/>
       <path d="m83 55 5 3-5 3" fill="none" stroke="var(--accent)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
-      <text class="num" x="76" y="43" text-anchor="middle">90°</text>
+      <text class="num" x="76" y="43" text-anchor="middle">${state.savedRotation}°</text>
       <text class="lbl" x="103" y="8">${t("display.diagramLogical")}</text>
-      <rect x="98" y="38" width="62" height="38" rx="3" fill="var(--surface2)" stroke="var(--border)" stroke-width="1.2"/>
-      <text class="val" x="129" y="88" text-anchor="middle">800 × 480</text>
+      <rect x="${boxX}" y="${boxY}" width="${boxW}" height="${boxH}" rx="3" fill="var(--surface2)" stroke="var(--border)" stroke-width="1.2"/>
+      <text class="val" x="${boxX + boxW / 2}" y="${valueY}" text-anchor="middle">${logical.w} × ${logical.h}</text>
     </svg>`;
   }
 
+  function orientationCard() {
+    const pending = state.savedRotation !== state.rotation;
+    const buttons = [0, 90, 180, 270].map((rotation) => `
+      <button type="button" class="orient-btn" data-orientation="${rotation}"
+        aria-pressed="${state.savedRotation === rotation}">
+        <span>${t(rotationLandscape(rotation) ? "display.landscape" : "display.portrait")}</span>
+        <small>${rotation}°</small>
+      </button>`).join("");
+    return `<section class="card orient-card">
+      <div class="section-head">
+        <p class="section-label">${t("display.orientation")}</p>
+        <span class="tag">${t("display.current")} ${state.rotation}°</span>
+      </div>
+      <p class="orient-sub">${t("display.orientationSub")}</p>
+      <div class="orient-grid">${buttons}</div>
+      ${pending ? `<p class="orient-pending">${t("display.pending")}</p>
+        <button type="button" class="orient-apply" data-orientation-apply>${t("display.apply")}</button>` : ""}
+    </section>`;
+  }
+
   function pageDisplay() {
+    const current = logicalSize(state.rotation);
+    const physical = panelSize();
     const brightness = state.backlight ? `
       <section class="card bright-card">
         <div class="bright-top">
@@ -501,6 +557,7 @@
 
     return `<div class="stack">
       ${brightness}
+      ${orientationCard()}
       <section class="card screen-card">
         <div class="section-head">
           <p class="section-label">${t("display.screenInfo")}</p>
@@ -508,9 +565,11 @@
         </div>
         <div class="screen-body">
           <div class="data-list">
-            ${dataRow(t("display.logical"), "800 × 480")}
-            ${dataRow(t("display.physical"), "480 × 800")}
-            ${dataRow(t("display.rotation"), "90°", t("display.clockwise"))}
+            ${dataRow(t("display.logical"), `${current.w} × ${current.h}`)}
+            ${dataRow(t("display.physical"), `${physical.w} × ${physical.h}`)}
+            ${dataRow(t("display.rotation"), state.savedRotation !== state.rotation
+              ? `${state.rotation}° → ${state.savedRotation}°`
+              : `${state.rotation}°`, t("display.clockwise"))}
             ${dataRow(t("display.connector"), "DSI-1")}
             ${dataRow(t("display.backend"), "DRM / KMS")}
           </div>
@@ -1504,6 +1563,7 @@
     const ppi = Math.hypot(p.w, p.h) / p.diag;
     const tokens = {
       small: { font: 20, row: 48, btn: 52 },
+      portrait: { font: 20, row: 48, btn: 52 },
       pad: { font: 16, row: 44, btn: 44 },
       desk: { font: 14, row: 36, btn: 32 },
       wide: { font: 18, row: 48, btn: 48 },
@@ -1538,6 +1598,8 @@
   function selectPreset(name) {
     if (!PRESETS[name]) return;
     state.preset = name;
+    state.rotation = name === "portrait" ? 0 : 90;
+    state.savedRotation = state.rotation;
     state.compactHome = isCompact();
     state.detail = null;
     renderAll(false);
@@ -1918,6 +1980,24 @@
 
     if (target.closest("[data-hw-back]")) {
       closeHardwareDetail();
+      return;
+    }
+
+    const orientation = target.closest("[data-orientation]");
+    if (orientation) {
+      state.savedRotation = Number(orientation.dataset.orientation);
+      renderPage(false);
+      updatePanel();
+      syncURL();
+      return;
+    }
+
+    if (target.closest("[data-orientation-apply]")) {
+      state.rotation = state.savedRotation;
+      renderPage(false);
+      updatePanel();
+      syncURL();
+      showToast(t("display.applied"));
       return;
     }
 

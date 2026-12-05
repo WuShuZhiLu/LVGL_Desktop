@@ -1120,7 +1120,9 @@ void render_compact_home()
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(grid, compact_px(9), 0);
     lv_obj_set_style_pad_column(grid, compact_px(9), 0);
-    const int item_w = (g.display_w - 2 * kCompactPadX - compact_px(9)) / 2;
+    const int item_w = g.portrait
+        ? (g.display_w - 2 * kCompactPadX)
+        : (g.display_w - 2 * kCompactPadX - compact_px(9)) / 2;
 
     for (const NavItem &item : kNav)
     {
@@ -1340,6 +1342,7 @@ void rebuild_all()
     lv_obj_update_layout(g.root);
     g.display_w = lv_obj_get_width(g.root);
     g.display_h = lv_obj_get_height(g.root);
+    g.portrait = g.display_h > g.display_w;
 
     render_page();
     update_header();
@@ -1438,8 +1441,18 @@ extern "C" int ldesk_app_main(lv_obj_t *parent)
     if (cr != nullptr) g.rotation = atoi(cr);
     if (cd != nullptr) g.connector = cd;
     if (cb != nullptr) g.display_backend = cb;
+    g.saved_rotation = g.rotation;
+    {
+        const char *saved = ldesk_settings_get("display.rotation", "");
+        if (saved[0] != '\0')
+        {
+            const int rotation = atoi(saved);
+            if (rotation_valid(rotation)) g.saved_rotation = rotation;
+        }
+    }
     g.display_w = lv_obj_get_width(parent);
     g.display_h = lv_obj_get_height(parent);
+    g.portrait = g.display_h > g.display_w;
 
     g.wide = !g.compact && g.display_w >= 1000;
     g.dense = !g.compact && !g.wide && g.has_mouse;

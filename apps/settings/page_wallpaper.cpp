@@ -271,18 +271,23 @@ void render_wallpaper()
     label(head, F("%d %s", (int)g.wallpapers.size(), T("settings.wallpaper.count")).c_str(),
           font_small(), col_dim());
 
-    const int thumb_w = (page_w - 30) / 4;
+    const int columns = g.portrait ? 2 : 4;
+    const int thumb_gap = 10;
+    const int thumb_w = (page_w - thumb_gap * (columns - 1)) / columns;
     lv_obj_t *grid = box(g.page);
     lv_obj_set_width(grid, lv_pct(100));
-    flex_row(grid, 10);
+    lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_row(grid, thumb_gap, 0);
+    lv_obj_set_style_pad_column(grid, thumb_gap, 0);
     for (const Wallpaper &w : g.wallpapers)
     {
         const bool is_selected = selected != nullptr && w.path == selected->path;
         lv_obj_t *item = lv_button_create(grid);
         lv_obj_remove_style_all(item);
         lv_obj_add_flag(item, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_flex_grow(item, 1);
-        lv_obj_set_height(item, 84);
+        lv_obj_set_size(item, thumb_w, 84);
         lv_obj_set_style_bg_opa(item, LV_OPA_TRANSP, 0);
         lv_obj_set_style_pad_all(item, 0, 0);
         flex_col(item, 5);

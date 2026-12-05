@@ -296,6 +296,19 @@ int main()
     ldesk_i18n_init(nullptr, ldesk_settings_get("i18n.locale", "zh_CN"));
     ldesk_theme_load(nullptr);
 
+    /* The Shell normally passes its effective rotation in the environment.
+       Read the saved value as well so a manually launched app-host uses the
+       same orientation. */
+    {
+        const char *saved_rotation = ldesk_settings_get("display.rotation", "");
+        const int rotation = saved_rotation[0] != '\0' ? atoi(saved_rotation) : -1;
+        if (rotation == 0 || rotation == 90 || rotation == 180 ||
+            rotation == 270)
+        {
+            display.rotation = rotation;
+        }
+    }
+
     /* Keep the Shell's last frame on the panel until this process presents its
        first frame; do not flash a second black buffer during app startup. */
     setenv("LDESK_PRESERVE_DISPLAY", "1", 1);

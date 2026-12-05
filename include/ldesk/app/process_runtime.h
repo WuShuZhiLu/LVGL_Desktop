@@ -11,7 +11,9 @@
 
 #include <sys/types.h>
 
+#include <functional>
 #include <string>
+#include <utility>
 
 namespace ldesk
 {
@@ -29,6 +31,12 @@ public:
     void set_context(IDisplayBackend *backend, InputRouter *input,
                      const ConfDisplay *display, const ConfInput *input_conf);
 
+    /** Called after an app changed a startup-only setting such as rotation. */
+    void set_restart_callback(std::function<void()> callback)
+    {
+        m_restart = std::move(callback);
+    }
+
     bool start(const AppInfo &app, lv_obj_t *root, AppInstance &inst) override;
     void stop(AppInstance &inst) override;
     void set_foreground(AppInstance &inst, bool foreground) override;
@@ -38,6 +46,7 @@ private:
     InputRouter *m_input = nullptr;
     const ConfDisplay *m_display = nullptr;
     const ConfInput *m_input_conf = nullptr;
+    std::function<void()> m_restart;
     pid_t m_pid = -1;
 };
 

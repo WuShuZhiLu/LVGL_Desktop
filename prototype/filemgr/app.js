@@ -2,6 +2,11 @@
    This is a design artifact: the filesystem is fake and all data is local. */
 
 const PRESETS = {
+  portrait: {
+    w: 480, h: 800, diag: 3.5, mode: "compact", orientation: "portrait",
+    name: "DSI-1 · 480 × 800 · 0°",
+    logical: "logical 480 × 800 · 3.5″",
+  },
   small: {
     w: 800, h: 480, diag: 3.5, mode: "compact",
     name: "DSI-1 · 480 × 800 · 90°",
@@ -783,6 +788,7 @@ function renderOverlays() {
 function render() {
   const p = preset();
   screen.dataset.preset = state.preset;
+  screen.dataset.orientation = p.orientation || (p.h > p.w ? "portrait" : "landscape");
   screen.dataset.mode = p.mode;
   screen.dataset.theme = state.theme;
   screen.dataset.lang = state.lang;

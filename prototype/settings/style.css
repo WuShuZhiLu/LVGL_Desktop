@@ -2331,3 +2331,48 @@ body.solo .metric-line { display: none; }
 .screen[data-mode="compact"] .cast-status .btn { height: 53px; padding: 0 19px; }
 .screen[data-mode="compact"] .cast-desc { font-size: 16px; }
 .screen[data-preset="wide"] .cast-desc { font-size: 13px; }
+
+/* Settings: user-selectable portrait orientation and portrait page layout. */
+.orient-card { display: flex; flex-direction: column; gap: 8px; }
+.orient-sub { margin: 0; color: var(--dim); font-size: 11.5px; line-height: 1.35; }
+.orient-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.orient-btn {
+  display: flex;
+  min-height: 44px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--surface2) 70%, transparent);
+  color: var(--text);
+  font: 600 12px/1.1 var(--font-ui);
+}
+.orient-btn small { color: var(--dim); font: 10px/1 var(--font-mono); }
+.orient-btn[aria-pressed="true"] {
+  border: 2px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.orient-btn[aria-pressed="true"] small { color: var(--accent); }
+.orient-pending { margin: 0; color: var(--accent); font-size: 11.5px; line-height: 1.35; }
+.orient-apply {
+  height: 38px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font: 600 13px/1 var(--font-ui);
+}
+
+.screen[data-orientation="portrait"] .compact-home { grid-template-columns: 1fr; }
+.screen[data-orientation="portrait"] .orient-grid { grid-template-columns: repeat(2, 1fr); }
+.screen[data-orientation="portrait"] .theme-grid,
+.screen[data-orientation="portrait"] .lang-grid { grid-template-columns: 1fr; }
+.screen[data-orientation="portrait"] .wall-grid { grid-template-columns: repeat(2, 1fr); }
+.screen[data-orientation="portrait"] .screen-body { flex-direction: column; align-items: stretch; }
+.screen[data-orientation="portrait"] .metric-grid,
+.screen[data-orientation="portrait"] .hw-lower { grid-template-columns: 1fr; }
+.screen[data-orientation="portrait"] .metric-card { height: 106px; }

@@ -31,11 +31,12 @@ struct UiSettings
     std::string theme;
     std::string locale;
     std::string wallpaper;
+    std::string rotation;
 
     bool operator!=(const UiSettings &other) const
     {
         return theme != other.theme || locale != other.locale ||
-               wallpaper != other.wallpaper;
+               wallpaper != other.wallpaper || rotation != other.rotation;
     }
 };
 
@@ -44,7 +45,8 @@ UiSettings read_ui_settings()
     ldesk_settings_init(nullptr);
     return {ldesk_settings_get("theme.mode", ""),
             ldesk_settings_get("i18n.locale", ""),
-            ldesk_settings_get("ui.wallpaper", "")};
+            ldesk_settings_get("ui.wallpaper", ""),
+            ldesk_settings_get("display.rotation", "")};
 }
 
 bool write_byte(int fd, char value)
@@ -198,6 +200,19 @@ bool ProcessRuntime::start(const AppInfo &app, lv_obj_t *, AppInstance &)
     /* A Settings app may have changed theme/language/wallpaper; only rebuild
        the Shell in that case. Terminal/Filemgr switches must not flicker. */
     const UiSettings after = read_ui_settings();
+    const int saved_rotation = atoi(after.rotation.c_str());
+    if (!after.rotation.empty() && m_display != nullptr &&
+        saved_rotation != m_display->rotation)
+    {
+        /* Apply a saved orientation even if it was left pending by a previous
+           session. Rotation is only read by the display backend at startup. */
+        if (m_restart)
+        {
+            m_restart();
+            return true;
+        }
+        LDESK_LOGW("display rotation changed, but this runtime cannot restart");
+    }
     if (before != after)
     {
         shell_reload();

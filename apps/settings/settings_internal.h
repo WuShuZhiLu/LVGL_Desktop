@@ -169,6 +169,7 @@ struct App
 
     bool compact = false;                       ///< 小屏紧凑布局:无侧栏,分类入口页 + 带返回的页头
     bool compact_home = true;                   ///< 紧凑布局停在分类入口页
+    bool portrait = false;                      ///< 逻辑画布为竖屏(height > width)
     bool wide = false;                          ///< 7" 宽屏 / 1280x800
     bool dense = false;                         ///< 7" 键鼠,较紧凑的桌面布局
     int sidebar_w = kSidebarW;
@@ -189,7 +190,8 @@ struct App
     int display_h = 480;
     int phys_w = 480;
     int phys_h = 800;
-    int rotation = 90;
+    int rotation = 90;                          ///< rotation used by this process
+    int saved_rotation = 90;                    ///< settings.ini value, after restart
     std::string connector;
     std::string display_backend;
 
@@ -202,6 +204,31 @@ struct App
 };
 
 extern App g;
+
+inline bool rotation_valid(int rotation)
+{
+    return rotation == 0 || rotation == 90 || rotation == 180 || rotation == 270;
+}
+
+inline bool rotation_landscape(int rotation)
+{
+    return rotation == 90 || rotation == 270;
+}
+
+inline bool rotation_pending()
+{
+    return g.saved_rotation != g.rotation;
+}
+
+inline int rotation_target_w()
+{
+    return rotation_landscape(g.saved_rotation) ? g.phys_h : g.phys_w;
+}
+
+inline int rotation_target_h()
+{
+    return rotation_landscape(g.saved_rotation) ? g.phys_w : g.phys_h;
+}
 
 /* text */
 const char *T(const char *key);

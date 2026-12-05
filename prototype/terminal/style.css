@@ -210,6 +210,13 @@ body { padding: 28px; -webkit-font-smoothing: antialiased; }
   --pad: 14px; --radius: 16px; --kbd-key: 20px;
 }
 
+.screen[data-preset="portrait"] {
+  --w: 480px; --h: 800px;
+  --ui: 28px; --mono-size: 20px; --small: 20px; --title: 28px;
+  --head: 84px; --tab: 60px; --input: 64px; --kbd: 200px;
+  --pad: 14px; --radius: 16px; --kbd-key: 20px;
+}
+
 .screen[data-preset="pad"] {
   --w: 800px; --h: 600px;
   --ui: 16px; --mono-size: 14px; --small: 14px; --title: 28px;

@@ -92,6 +92,93 @@ void brightness_card()
     label(ends, "100", font_mono_small(), col_dim());
 }
 
+void orientation_pick(lv_event_t *e)
+{
+    const int rotation = (int)(intptr_t)lv_event_get_user_data(e);
+    if (!rotation_valid(rotation)) return;
+    g.saved_rotation = rotation;
+    ldesk_app_settings_set("display.rotation", F("%d", rotation).c_str());
+    rebuild_all();
+}
+
+/**
+ * @brief 方向选择:竖屏/横屏四个角度,保存后返回桌面自动重启
+ */
+void orientation_card()
+{
+    lv_obj_t *c = card(g.page);
+    lv_obj_set_style_pad_top(c, g.compact ? compact_px(13) : 13, 0);
+    lv_obj_set_style_pad_bottom(c, g.compact ? compact_px(13) : 13, 0);
+    flex_col(c, g.compact ? compact_px(8) : 8);
+
+    lv_obj_t *head = box(c);
+    lv_obj_set_width(head, lv_pct(100));
+    flex_row(head, 8);
+    lv_obj_t *title = section_label(head, T("settings.display.orientation"));
+    lv_obj_set_flex_grow(title, 1);
+    label(head, F("%s %d°", T("settings.display.current"), g.rotation).c_str(),
+          font_mono_small(), col_dim());
+
+    lv_obj_t *sub = label(c, T("settings.display.orientation.sub"),
+                          font_tiny(), col_dim());
+    lv_obj_set_width(sub, lv_pct(100));
+    lv_label_set_long_mode(sub, LV_LABEL_LONG_WRAP);
+
+    lv_obj_t *grid = box(c);
+    lv_obj_set_width(grid, lv_pct(100));
+    lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_row(grid, g.compact ? compact_px(7) : 7, 0);
+    lv_obj_set_style_pad_column(grid, 8, 0);
+
+    const int rotations[4] = {0, 90, 180, 270};
+    for (int rotation : rotations)
+    {
+        const bool selected = g.saved_rotation == rotation;
+        lv_obj_t *btn = lv_button_create(grid);
+        lv_obj_remove_style_all(btn);
+        lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_width(btn, lv_pct(g.compact && g.portrait ? 47 : 23));
+        lv_obj_set_height(btn, g.compact ? compact_px(44) : 44);
+        lv_obj_set_style_bg_color(btn,
+            C(selected ? col_accent() : col_surface2()), 0);
+        lv_obj_set_style_bg_opa(btn, selected ? 28 : 120, 0);
+        lv_obj_set_style_border_width(btn, selected ? 2 : 1, 0);
+        lv_obj_set_style_border_color(btn,
+            C(selected ? col_accent() : col_border()), 0);
+        lv_obj_set_style_radius(btn, g.compact ? compact_px(9) : 9, 0);
+        lv_obj_set_style_pad_all(btn, 0, 0);
+        lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_row(btn, 1, 0);
+        label(btn, T(rotation_landscape(rotation)
+                         ? "settings.display.landscape"
+                         : "settings.display.portrait"),
+              font_small(), selected ? col_accent() : col_text());
+        label(btn, F("%d°", rotation).c_str(), font_tiny(),
+              selected ? col_accent() : col_dim());
+        lv_obj_add_event_cb(btn, orientation_pick, LV_EVENT_CLICKED,
+                            (void *)(intptr_t)rotation);
+    }
+
+    if (rotation_pending())
+    {
+        lv_obj_t *pending = label(c, T("settings.display.pending"),
+                                  font_tiny(), col_accent());
+        lv_obj_set_width(pending, lv_pct(100));
+        lv_label_set_long_mode(pending, LV_LABEL_LONG_WRAP);
+        lv_obj_t *apply = solid_button(c, T("settings.display.apply"),
+                                       col_accent(), 0xffffff);
+        lv_obj_set_width(apply, lv_pct(100));
+        lv_obj_set_height(apply, g.compact ? compact_px(38) : 38);
+        lv_obj_add_event_cb(apply, [](lv_event_t *) {
+            ldesk_app_request_close();
+        }, LV_EVENT_CLICKED, nullptr);
+    }
+}
+
 void rotation_diagram(lv_obj_t *parent)
 {
     lv_obj_t *d = box(parent);
@@ -102,6 +189,11 @@ void rotation_diagram(lv_obj_t *parent)
     lv_obj_set_style_border_opa(d, LV_OPA_60, 0);
     lv_obj_set_style_pad_left(d, 18, 0);
     lv_obj_set_style_pad_top(d, 2, 0);
+
+    const bool landscape = rotation_landscape(g.saved_rotation);
+    const int logical_w = landscape ? 66 : 40;
+    const int logical_h = landscape ? 40 : 66;
+    const int logical_y = landscape ? 43 : 30;
 
     lv_obj_t *phys_lbl = label(d, T("settings.display.physicalShort"), font_tiny(), col_dim());
     lv_obj_set_pos(phys_lbl, 4, 0);
@@ -120,18 +212,20 @@ void rotation_diagram(lv_obj_t *parent)
     lv_obj_t *log_lbl = label(d, T("settings.display.logicalShort"), font_tiny(), col_dim());
     lv_obj_set_pos(log_lbl, 104, 0);
     lv_obj_t *logical = box(d);
-    lv_obj_set_size(logical, 66, 40);
-    lv_obj_set_pos(logical, 104, 43);
+    lv_obj_set_size(logical, logical_w, logical_h);
+    lv_obj_set_pos(logical, 104, logical_y);
     lv_obj_set_style_bg_color(logical, C(col_surface2()), 0);
     lv_obj_set_style_bg_opa(logical, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(logical, 1, 0);
     lv_obj_set_style_border_color(logical, C(col_border()), 0);
     lv_obj_set_style_radius(logical, 3, 0);
-    lv_obj_t *log_value = label(d, F("%d × %d", g.display_w, g.display_h).c_str(),
+    lv_obj_t *log_value = label(d, F("%d × %d", rotation_target_w(),
+                                     rotation_target_h()).c_str(),
                                 font_mono_small(), col_dim());
-    lv_obj_set_pos(log_value, 104, 88);
+    lv_obj_set_pos(log_value, 104, logical_y + logical_h + 6);
 
-    lv_obj_t *deg = label(d, F("%d°", g.rotation).c_str(), font_mono_small(), col_accent());
+    lv_obj_t *deg = label(d, F("%d°", g.saved_rotation).c_str(),
+                          font_mono_small(), col_accent());
     lv_obj_set_pos(deg, 70, 23);
 
     lv_obj_t *arc = lv_arc_create(d);
@@ -158,6 +252,8 @@ void render_display()
     {
         brightness_card();
     }
+
+    orientation_card();
 
     lv_obj_t *screen = card(g.page);
     lv_obj_set_style_pad_top(screen, 14, 0);
@@ -196,7 +292,9 @@ void render_display()
     lv_obj_t *rot_key = label(rot, T("settings.display.rotation"),
                               font_small(), col_dim());
     lv_obj_set_flex_grow(rot_key, 1);
-    label(rot, F("%d°", g.rotation).c_str(), font_mono(), col_text());
+    std::string rotation_text = F("%d°", g.rotation);
+    if (rotation_pending()) rotation_text += F(" → %d°", g.saved_rotation);
+    label(rot, rotation_text.c_str(), font_mono(), col_text());
     lv_obj_t *rot_dir = label(rot, T("settings.display.clockwise"),
                               font_tiny(), col_dim());
     lv_obj_set_style_pad_left(rot_dir, 6, 0);

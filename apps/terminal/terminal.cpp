@@ -50,6 +50,7 @@ struct Metrics
 {
     bool compact = false;
     bool wide = false;
+    bool portrait = false;
     bool touch = true;
     int w = 800;
     int h = 480;
@@ -358,15 +359,18 @@ void init_metrics(int width, int height)
     const char *diag_env = getenv("LDESK_DISPLAY_DIAGONAL_IN");
     const double diagonal = diag_env != nullptr ? atof(diag_env) : 0.0;
     const bool small_panel = diagonal > 0.0 && diagonal < 5.5;
+    const bool portrait = height > width;
     const bool desktop_fits = width >= 760 && height >= 440;
     const bool large_canvas = (long)width * height >= 800 * 600;
     bool desktop = desktop_fits && !small_panel &&
                    (diagonal >= 6.5 || pointer ||
                     (diagonal <= 0.0 && large_canvas));
     if (diagonal <= 0.0 && !pointer && !large_canvas) desktop = false;
+    if (portrait && width < 1000) desktop = false;
 
     g_m.compact = !desktop;
     g_m.wide = !g_m.compact && width >= 1000;
+    g_m.portrait = portrait;
     g_m.touch = !pointer;
 
     const double ppi = diagonal > 0.0

@@ -20,6 +20,7 @@
 
 #include <lvgl.h>
 
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -28,6 +29,8 @@
 #include <unistd.h>
 
 using namespace ldesk;
+
+static char **g_restart_argv = nullptr;
 
 /**
  * @brief  LVGL tick 来源
@@ -38,8 +41,24 @@ static uint32_t tick_ms()
     return (uint32_t)duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
+/**
+ * @brief 重新执行 ldesk 自身,让显示方向等只能启动时应用的设置生效
+ */
+static void restart_desktop()
+{
+    LDESK_LOGI("display: restarting ldesk to apply the new orientation");
+    fflush(nullptr);
+    if (g_restart_argv != nullptr)
+    {
+        execv("/proc/self/exe", g_restart_argv);
+        execv(g_restart_argv[0], g_restart_argv);
+    }
+    LDESK_LOGE("display: restart failed: %s", strerror(errno));
+}
+
 int main(int argc, char *argv[])
 {
+    g_restart_argv = argv;
     if (log_init("/etc/ldesk/zlog.conf", "zlog.conf") != 0)
     {
         fprintf(stderr, "ldesk: zlog conf not found, fallback to stderr\n");
@@ -94,6 +113,28 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+    /* Settings → Display stores the user's orientation in settings.ini.  It
+       wins over the board default in ldesk.ini; the display backend only reads
+       the effective rotation at startup, so a change re-execs the Shell. */
+    ldesk_settings_init(nullptr);
+    {
+        const char *saved_rotation = ldesk_settings_get("display.rotation", "");
+        if (saved_rotation[0] != '\0')
+        {
+            const int rotation = atoi(saved_rotation);
+            if (rotation == 0 || rotation == 90 || rotation == 180 ||
+                rotation == 270)
+            {
+                conf.display.rotation = rotation;
+            }
+            else
+            {
+                LDESK_LOGW("settings: invalid display.rotation '%s', using %d",
+                           saved_rotation, conf.display.rotation);
+            }
+        }
+    }
+
     std::unique_ptr<IDisplayBackend> backend = create_display_backend(conf.display);
     if (backend == nullptr)
     {
@@ -138,6 +179,7 @@ int main(int argc, char *argv[])
     app_manager.set_runtime(conf.apps.runtime);
     app_manager.process_runtime().set_context(
         backend.get(), &input, &conf.display, &conf.input);
+    app_manager.process_runtime().set_restart_callback(restart_desktop);
     const int app_count = app_manager.scan(conf.apps.dir);
     if (app_count < 0)
     {

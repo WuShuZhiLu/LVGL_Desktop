@@ -108,7 +108,7 @@ lv_obj_t *metric_card(lv_obj_t *parent, Detail detail, const char *title,
     lv_obj_remove_style_all(card_obj);
     lv_obj_add_flag(card_obj, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_flex_grow(card_obj, 1);
-    lv_obj_set_height(card_obj, 90);
+    lv_obj_set_height(card_obj, g.portrait ? 106 : 90);
     lv_obj_set_style_bg_color(card_obj, C(col_surface()), 0);
     lv_obj_set_style_bg_opa(card_obj, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(card_obj, 1, 0);
@@ -369,44 +369,75 @@ void render_hardware()
     else if (g.sys.npu_freq_mhz > 0) npu_sub = freq_ghz(g.sys.npu_freq_mhz);
     else npu_sub = "—";
 
-    for (int row = 0; row < 2; row++)
+    struct MetricSpec
+    {
+        Detail detail;
+        const char *title;
+        std::string value;
+        const char *unit;
+        std::string sub;
+        const char *hint;
+        BindKind kind;
+        bool warm;
+        int bar_value;
+        int bar_max;
+    };
+    const std::vector<MetricSpec> specs = {
+        {Detail::Cpu, T("settings.hardware.cpu"),
+         g.sys.cpu_count > 0 ? F("%.0f", g.sys.cpu_total) : "—", "%",
+         cpu_sub, T("settings.hardware.perCore"), BindKind::CpuTotal, false,
+         percent_i(g.sys.cpu_total), 100},
+        {Detail::Gpu, T("settings.hardware.gpu"),
+         g.sys.gpu_valid ? F("%.0f", g.sys.gpu_usage) : "—", "%",
+         gpu_sub, T("settings.hardware.details"), BindKind::GpuTotal, false,
+         g.sys.gpu_valid ? percent_i(g.sys.gpu_usage) : 0, 100},
+        {Detail::Npu, T("settings.hardware.npu"),
+         g.sys.npu_valid ? F("%.0f", g.sys.npu_total) : "—", "%",
+         npu_sub, g.sys.npu_per_core ? T("settings.hardware.perCore")
+                                     : T("settings.hardware.details"),
+         BindKind::NpuTotal, false,
+         g.sys.npu_valid ? percent_i(g.sys.npu_total) : 0, 100},
+        {Detail::Temp, T("settings.hardware.temp"),
+         g.sys.temp_count > 0 ? F("%d", max_temp_value()) : "—", "°C",
+         temp_sub_text(), T("settings.hardware.sensors"), BindKind::TempTotal,
+         true, g.sys.temp_count > 0 ? max_temp_value() : 0,
+         max_temp_limit() > 0 ? max_temp_limit() : 100},
+    };
+
+    const int per_row = g.portrait ? 1 : 2;
+    for (size_t i = 0; i < specs.size(); i += per_row)
     {
         lv_obj_t *line = box(grid);
         lv_obj_set_width(line, lv_pct(100));
         flex_row(line, 12);
-        if (row == 0)
+        for (int j = 0; j < per_row && i + (size_t)j < specs.size(); j++)
         {
-            metric_card(line, Detail::Cpu, T("settings.hardware.cpu"),
-                        g.sys.cpu_count > 0 ? F("%.0f", g.sys.cpu_total) : "—", "%",
-                        cpu_sub, T("settings.hardware.perCore"), BindKind::CpuTotal,
-                        false, percent_i(g.sys.cpu_total), 100);
-            metric_card(line, Detail::Gpu, T("settings.hardware.gpu"),
-                        g.sys.gpu_valid ? F("%.0f", g.sys.gpu_usage) : "—", "%",
-                        gpu_sub, T("settings.hardware.details"), BindKind::GpuTotal,
-                        false, g.sys.gpu_valid ? percent_i(g.sys.gpu_usage) : 0, 100);
-        }
-        else
-        {
-            metric_card(line, Detail::Npu, T("settings.hardware.npu"),
-                        g.sys.npu_valid ? F("%.0f", g.sys.npu_total) : "—", "%",
-                        npu_sub, g.sys.npu_per_core ? T("settings.hardware.perCore")
-                                                    : T("settings.hardware.details"),
-                        BindKind::NpuTotal, false,
-                        g.sys.npu_valid ? percent_i(g.sys.npu_total) : 0, 100);
-            metric_card(line, Detail::Temp, T("settings.hardware.temp"),
-                        g.sys.temp_count > 0 ? F("%d", max_temp_value()) : "—", "°C",
-                        temp_sub_text(), T("settings.hardware.sensors"),
-                        BindKind::TempTotal, true,
-                        g.sys.temp_count > 0 ? max_temp_value() : 0,
-                        max_temp_limit() > 0 ? max_temp_limit() : 100);
+            const MetricSpec &s = specs[i + (size_t)j];
+            metric_card(line, s.detail, s.title, s.value, s.unit, s.sub, s.hint,
+                        s.kind, s.warm, s.bar_value, s.bar_max);
         }
     }
 
-    lv_obj_t *lower = box(g.page);
-    lv_obj_set_width(lower, lv_pct(100));
-    flex_row(lower, 12);
-    memory_card(lower);
-    storage_card(lower, root_storage());
+    if (g.portrait)
+    {
+        lv_obj_t *mem_line = box(g.page);
+        lv_obj_set_width(mem_line, lv_pct(100));
+        flex_row(mem_line, 0);
+        memory_card(mem_line);
+
+        lv_obj_t *storage_line = box(g.page);
+        lv_obj_set_width(storage_line, lv_pct(100));
+        flex_row(storage_line, 0);
+        storage_card(storage_line, root_storage());
+    }
+    else
+    {
+        lv_obj_t *lower = box(g.page);
+        lv_obj_set_width(lower, lv_pct(100));
+        flex_row(lower, 12);
+        memory_card(lower);
+        storage_card(lower, root_storage());
+    }
 
     lv_obj_t *note = label(g.page, T("settings.hardware.note"), font_tiny(), col_dim());
     lv_obj_set_width(note, lv_pct(100));

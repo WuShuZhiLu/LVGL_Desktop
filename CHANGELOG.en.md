@@ -18,6 +18,16 @@ Format:
 
 ### Added
 
+- Settings → Display now has a screen-orientation selector (0°/90°/180°/270°).
+  The choice is saved to `settings.ini`; returning to the desktop restarts
+  ldesk so the display backend can apply it.
+- Portrait Shell: a centered large clock/date, a centered app row and a 62%-wide
+  dock; the small-screen landscape layout is unchanged.
+- Portrait Settings: a single-column category home, single-column theme and
+  language cards, a two-column wallpaper grid and single-column hardware
+  metric cards.
+- Files and Terminal use their single-column phone layout on portrait tablet
+  widths; the 3.5″ compact layout is unchanged.
 - Land the Settings compact layout at 1.2× (fonts, row heights, cards, icons);
   7″ touch, 7″ pointer and wide screens now use distinct sidebar, header and
   page-padding tiers.
@@ -47,8 +57,8 @@ Format:
 
 ### Other
 
-- Versioning: desktop 0.2.0; app versions are independent — Settings 0.2.0,
-  Files 0.1.1, Terminal 0.1.0 (no content change, no version bump).
+- Versioning: desktop 0.3.0; app versions are independent — Settings 0.3.0,
+  Files 0.2.0, Terminal 0.2.0 (only changed apps bump).
 
 ## v0.1.0 - 2026-12-05
 

@@ -1,6 +1,11 @@
 /* ldesk terminal prototype — static, no framework, no network. */
 
 const PRESETS = {
+  portrait: {
+    w: 480, h: 800, name: "DSI-1 · 480 × 800 · 0°",
+    logical: "logical 480 × 800 · 3.5″",
+    metric: "28 px 标题 · 20 px 等宽 · 72 px 目标 · 64 px 输入行 · 200 px 键盘"
+  },
   small: {
     w: 800, h: 480, name: "DSI-1 · 480 × 800 · 90°",
     logical: "logical 800 × 480 · 3.5″",
@@ -207,6 +212,7 @@ function termMarkup() {
 
 function render() {
   screen.dataset.preset = state.preset;
+  screen.dataset.orientation = preset().orientation || (preset().h > preset().w ? "portrait" : "landscape");
   screen.dataset.theme = state.theme;
   screen.dataset.lang = state.lang;
   screen.dataset.pointer = (state.preset === "desk" || state.preset === "wide") ? "1" : "0";

@@ -2,7 +2,7 @@
     "schema_version": 1,
     "id": "terminal",
     "name": "Terminal",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "runtime_abi": 1,
     "entry": "libterminal.so",
     "icon": "resources/icons",

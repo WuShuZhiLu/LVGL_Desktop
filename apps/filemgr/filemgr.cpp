@@ -144,6 +144,7 @@ struct Metrics
 {
     bool compact = false;
     bool wide = false;
+    bool portrait = false;
     bool touch = true;
     bool has_mouse = false;
     bool has_keyboard = false;
@@ -914,12 +915,16 @@ void init_metrics(int width, int height)
     const double diagonal = diag_env != nullptr ? atof(diag_env) : 0.0;
     const bool small_panel = diagonal > 0.0 && diagonal < 5.5;
     const bool large_panel = diagonal >= 6.5;
+    const bool portrait = height > width;
     const bool pointer = g.m.has_mouse || g.m.has_keyboard;
     const bool desktop_fits = width >= 760 && height >= 440;
     const bool large_canvas = (long)width * height >= 800 * 600;
     bool desktop = desktop_fits && !small_panel &&
                    (large_panel || pointer || (diagonal <= 0.0 && large_canvas));
     if (diagonal <= 0.0 && !pointer && !large_canvas) desktop = false;
+    /* A portrait tablet reads better as a single-column list than as a
+       squeezed sidebar + table. */
+    if (portrait && width < 1000) desktop = false;
 
     const double ppi = diagonal > 0.0
         ? std::sqrt((double)width * width + (double)height * height) / diagonal
@@ -931,6 +936,7 @@ void init_metrics(int width, int height)
 
     g.m.compact = !desktop;
     g.m.wide = !g.m.compact && width >= 1000;
+    g.m.portrait = portrait;
     g.m.touch = !pointer;
     g.m.show_type = g.m.wide;
     if (!g.m.compact && g.m.touch && g.m.small_px < 20)

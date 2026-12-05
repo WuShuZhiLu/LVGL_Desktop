@@ -270,12 +270,19 @@ void render_theme()
 {
     int page_w = lv_obj_get_width(g.page);
     if (page_w <= 0) page_w = 540;
-    const int card_w = (page_w - 12) / 2;
+    const int card_w = g.portrait ? page_w : (page_w - 12) / 2;
     const int preview_w = card_w - 16;
 
     lv_obj_t *grid = box(g.page);
     lv_obj_set_width(grid, lv_pct(100));
-    flex_row(grid, 12);
+    if (g.portrait)
+    {
+        flex_col(grid, 12);
+    }
+    else
+    {
+        flex_row(grid, 12);
+    }
     theme_card(grid, false, theme()->dark != 0, preview_w);
     theme_card(grid, true, theme()->dark == 0, preview_w);
 

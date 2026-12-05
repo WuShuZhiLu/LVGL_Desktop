@@ -17,6 +17,7 @@ lv_obj_t *language_card(lv_obj_t *parent, bool zh, bool selected, int card_w)
     lv_obj_remove_style_all(btn);
     lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_flex_grow(btn, 1);
+    if (g.portrait) lv_obj_set_width(btn, lv_pct(100));
     lv_obj_set_height(btn, 142);
     lv_obj_set_style_bg_color(btn, C(col_surface()), 0);
     lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
@@ -68,11 +69,18 @@ void render_language()
 {
     int page_w = lv_obj_get_width(g.page);
     if (page_w <= 0) page_w = 540;
-    const int card_w = (page_w - 12) / 2;
+    const int card_w = g.portrait ? page_w : (page_w - 12) / 2;
 
     lv_obj_t *grid = box(g.page);
     lv_obj_set_width(grid, lv_pct(100));
-    flex_row(grid, 12);
+    if (g.portrait)
+    {
+        flex_col(grid, 12);
+    }
+    else
+    {
+        flex_row(grid, 12);
+    }
     language_card(grid, true, lang_short() == "zh", card_w);
     language_card(grid, false, lang_short() == "en", card_w);
 
