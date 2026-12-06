@@ -19,6 +19,8 @@
 #include <ldesk/swipe_gesture.h>
 #include <ldesk/theme.h>
 
+#include "icons.h"
+
 #include <lvgl.h>
 
 #include <algorithm>
@@ -454,10 +456,16 @@ lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint3
     return obj;
 }
 
-lv_obj_t *symbol_label(lv_obj_t *parent, const char *symbol, uint32_t color)
+lv_obj_t *tinted_icon(lv_obj_t *parent, const lv_image_dsc_t *src, uint32_t color)
 {
-    return label(parent, symbol, g.m.symbol, color);
+    lv_obj_t *img = lv_image_create(parent);
+    lv_image_set_src(img, src);
+    lv_obj_set_size(img, src->header.w, src->header.h);
+    lv_obj_set_style_image_recolor(img, lv_color_hex(color), 0);
+    lv_obj_set_style_image_recolor_opa(img, LV_OPA_COVER, 0);
+    return img;
 }
+
 
 void stop_bubble(lv_event_t *e) { lv_event_stop_bubbling(e); }
 
@@ -542,437 +550,158 @@ void build_empty_state(lv_obj_t *parent)
     lv_obj_set_style_text_align(text, LV_TEXT_ALIGN_CENTER, 0);
 }
 
-lv_obj_t *line_points(lv_obj_t *parent, const lv_point_precise_t *points, uint32_t count,
-                      uint32_t color, int width)
-{
-    lv_obj_t *line = lv_line_create(parent);
-    auto *copy = static_cast<lv_point_precise_t *>(lv_malloc(sizeof(lv_point_precise_t) * count));
-    if (copy == nullptr)
-    {
-        lv_obj_delete(line);
-        return nullptr;
-    }
-    memcpy(copy, points, sizeof(lv_point_precise_t) * count);
-    lv_line_set_points(line, copy, count);
-    lv_obj_add_event_cb(line, [](lv_event_t *e) { lv_free(lv_event_get_user_data(e)); },
-                        LV_EVENT_DELETE, copy);
-    style_line(line, color, width);
-    return line;
-}
 
 lv_obj_t *icon_home(lv_obj_t *parent, uint32_t color, int size)
 {
-    lv_obj_t *icon = box(parent);
-    lv_obj_set_size(icon, size, size);
-    const lv_value_precise_t h = size / 2;
-    const lv_value_precise_t e = size - 1;
-    lv_point_precise_t roof[] = {{1, h}, {h, 1}, {e, h}};
-    lv_point_precise_t wall[] = {{3, h}, {3, e}, {e - 2, e}, {e - 2, h}};
-    line_points(icon, roof, 3, color, 2);
-    line_points(icon, wall, 4, color, 2);
-    return icon;
+    return tinted_icon(parent, size >= 24 ? &fm_home_28 : &fm_home_19, color);
 }
 
 lv_obj_t *icon_download(lv_obj_t *parent, uint32_t color, int size)
 {
-    lv_obj_t *icon = box(parent);
-    lv_obj_set_size(icon, size, size);
-    lv_point_precise_t stem[] = {{size / 2, 2}, {size / 2, size - 4}};
-    lv_point_precise_t head[] = {{size / 2 - 4, size - 8}, {size / 2, size - 4},
-                                 {size / 2 + 4, size - 8}};
-    lv_point_precise_t tray[] = {{3, size - 2}, {size - 3, size - 2}};
-    line_points(icon, stem, 2, color, 2);
-    line_points(icon, head, 3, color, 2);
-    line_points(icon, tray, 2, color, 2);
-    return icon;
+    return tinted_icon(parent, size >= 24 ? &fm_download_28 : &fm_download_19, color);
 }
 
 lv_obj_t *icon_drive(lv_obj_t *parent, uint32_t color, int size)
 {
-    lv_obj_t *icon = box(parent);
-    lv_obj_set_size(icon, size, size);
-    lv_obj_t *body = box(icon);
-    lv_obj_set_size(body, size - 2, size - 7);
-    lv_obj_set_pos(body, 1, 5);
-    lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(body, 2, 0);
-    lv_obj_set_style_border_color(body, lv_color_hex(color), 0);
-    lv_obj_set_style_radius(body, 3, 0);
-    lv_obj_t *slot = box(body);
-    lv_obj_set_size(slot, 6, 2);
-    lv_obj_set_style_bg_color(slot, lv_color_hex(color), 0);
-    lv_obj_set_style_bg_opa(slot, LV_OPA_COVER, 0);
-    lv_obj_align(slot, LV_ALIGN_RIGHT_MID, -5, 0);
-    return icon;
+    return tinted_icon(parent, size >= 24 ? &fm_drive_28 : &fm_drive_19, color);
 }
 
 lv_obj_t *icon_folder(lv_obj_t *parent, uint32_t color, int size)
 {
-    lv_obj_t *icon = box(parent);
-    lv_obj_set_size(icon, size, size);
-    const int body_h = size * 2 / 3;
-    lv_obj_t *body = box(icon);
-    lv_obj_set_size(body, size, body_h);
-    lv_obj_set_pos(body, 0, size - body_h);
-    lv_obj_set_style_bg_color(body, lv_color_hex(color), 0);
-    lv_obj_set_style_bg_opa(body, 28, 0);
-    lv_obj_set_style_border_width(body, 1, 0);
-    lv_obj_set_style_border_color(body, lv_color_hex(color), 0);
-    lv_obj_set_style_radius(body, 3, 0);
-    lv_obj_t *tab = box(icon);
-    lv_obj_set_size(tab, size * 5 / 12, size / 5);
-    lv_obj_set_pos(tab, 1, size - body_h - size / 5 + 1);
-    lv_obj_set_style_bg_color(tab, lv_color_hex(color), 0);
-    lv_obj_set_style_bg_opa(tab, 28, 0);
-    lv_obj_set_style_border_width(tab, 1, 0);
-    lv_obj_set_style_border_color(tab, lv_color_hex(color), 0);
-    lv_obj_set_style_radius(tab, 2, 0);
-    return icon;
+    const lv_image_dsc_t *src = size <= 20 ? &fm_folder_19
+        : size <= 27 ? &fm_folder_26
+        : size <= 29 ? &fm_folder_28
+        : size <= 35 ? &fm_folder_34 : &fm_folder_36;
+    return tinted_icon(parent, src, color);
 }
 
 lv_obj_t *icon_file(lv_obj_t *parent, uint32_t color, int size, Kind kind)
 {
-    lv_obj_t *icon = box(parent);
-    lv_obj_set_size(icon, size, size);
-    lv_obj_t *page = box(icon);
-    lv_obj_set_size(page, size - 6, size - 2);
-    lv_obj_set_pos(page, 3, 1);
-    lv_obj_set_style_bg_opa(page, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(page, 1, 0);
-    lv_obj_set_style_border_color(page, lv_color_hex(color), 0);
-    lv_obj_set_style_radius(page, 2, 0);
+    const lv_image_dsc_t *src = nullptr;
     if (kind == Kind::Image)
-    {
-        lv_obj_t *dot = box(page);
-        lv_obj_set_size(dot, 4, 4);
-        lv_obj_set_pos(dot, 4, 4);
-        lv_obj_set_style_radius(dot, 999, 0);
-        lv_obj_set_style_bg_color(dot, lv_color_hex(c_accent()), 0);
-        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
-        lv_point_precise_t hill[] = {{3, size - 7}, {size / 2, 9}, {size - 5, size - 7}};
-        line_points(page, hill, 3, c_accent(), 1);
-    }
+        src = size <= 20 ? &fm_image_19
+            : size <= 27 ? &fm_image_26
+            : size <= 29 ? &fm_image_28
+            : size <= 35 ? &fm_image_34 : &fm_image_36;
+    else if (kind == Kind::Text)
+        src = size <= 20 ? &fm_text_19
+            : size <= 27 ? &fm_text_26
+            : size <= 29 ? &fm_text_28
+            : size <= 35 ? &fm_text_34 : &fm_text_36;
     else
-    {
-        for (int i = 0; i < 3; i++)
-        {
-            lv_obj_t *line = box(page);
-            lv_obj_set_size(line, size - 14 - (i == 2 ? 5 : 0), 2);
-            lv_obj_set_pos(line, 4, 7 + i * 6);
-            lv_obj_set_style_bg_color(line, lv_color_hex(color), 0);
-            lv_obj_set_style_bg_opa(line, 130, 0);
-            lv_obj_set_style_radius(line, 1, 0);
-        }
-    }
-    return icon;
+        src = size <= 20 ? &fm_file_19
+            : size <= 27 ? &fm_file_26
+            : size <= 29 ? &fm_file_28
+            : size <= 35 ? &fm_file_34 : &fm_file_36;
+    return tinted_icon(parent, src, color);
 }
 
 lv_obj_t *icon_chevron(lv_obj_t *parent, uint32_t color, int size, bool left)
 {
-    lv_obj_t *icon = box(parent);
-    lv_obj_set_size(icon, size, size);
-    const int x1 = left ? size - 4 : 4;
-    const int x2 = left ? 4 : size - 4;
-    lv_point_precise_t points[] = {{x1, 3}, {x2, size / 2}, {x1, size - 3}};
-    line_points(icon, points, 3, color, 2);
-    return icon;
+    const lv_image_dsc_t *src;
+    if (left)
+        src = size <= 16 ? &fm_chevronLeft_16
+            : size <= 18 ? &fm_chevronLeft_18
+            : size <= 22 ? &fm_chevronLeft_22 : &fm_chevronLeft_30;
+    else
+        src = size <= 16 ? &fm_chevronRight_16
+            : size <= 18 ? &fm_chevronRight_18
+            : size <= 22 ? &fm_chevronRight_22 : &fm_chevronRight_30;
+    return tinted_icon(parent, src, color);
 }
 
 lv_obj_t *icon_menu(lv_obj_t *parent, uint32_t color, int size)
 {
-    lv_obj_t *icon = box(parent);
-    lv_obj_set_size(icon, size, size);
-    const int inset = size / 5;
-    const int lw = std::max(2, size / 15);
-    for (int i = 0; i < 3; i++)
-    {
-        const int y = size * (3 + i * 2) / 10;
-        lv_point_precise_t line[] = {{inset, y}, {size - inset, y}};
-        line_points(icon, line, 2, color, lw);
-    }
-    return icon;
+    return tinted_icon(parent, &fm_menu_30, color);
 }
 
 lv_obj_t *icon_info(lv_obj_t *parent, uint32_t color, int size)
 {
-    lv_obj_t *icon = box(parent);
-    lv_obj_set_size(icon, size, size);
-    const int lw = std::max(1, size / 16);
-    lv_obj_t *ring = box(icon);
-    lv_obj_set_size(ring, size, size);
-    lv_obj_set_style_bg_opa(ring, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(ring, lw + 1, 0);
-    lv_obj_set_style_border_color(ring, lv_color_hex(color), 0);
-    lv_obj_set_style_radius(ring, 999, 0);
-    const int dot = std::max(2, size / 8);
-    lv_obj_t *dot_obj = box(icon);
-    lv_obj_set_size(dot_obj, dot, dot);
-    lv_obj_set_pos(dot_obj, (size - dot) / 2, size * 28 / 100);
-    lv_obj_set_style_bg_color(dot_obj, lv_color_hex(color), 0);
-    lv_obj_set_style_bg_opa(dot_obj, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(dot_obj, 999, 0);
-    const int stem_w = std::max(2, size / 10);
-    const int stem_h = std::max(3, size * 30 / 100);
-    lv_obj_t *stem = box(icon);
-    lv_obj_set_size(stem, stem_w, stem_h);
-    lv_obj_set_pos(stem, (size - stem_w) / 2, size * 44 / 100);
-    lv_obj_set_style_bg_color(stem, lv_color_hex(color), 0);
-    lv_obj_set_style_bg_opa(stem, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(stem, 999, 0);
-    return icon;
+    return tinted_icon(parent, &fm_info_30, color);
 }
 
 lv_obj_t *icon_more(lv_obj_t *parent, uint32_t color, int size)
 {
-    lv_obj_t *icon = box(parent);
-    lv_obj_set_size(icon, size, size);
-    const int dot = std::max(3, size / 7);
-    const int gap = size / 3;
-    for (int i = -1; i <= 1; i++)
-    {
-        lv_obj_t *d = box(icon);
-        lv_obj_set_size(d, dot, dot);
-        lv_obj_set_pos(d, size / 2 + i * gap - dot / 2, (size - dot) / 2);
-        lv_obj_set_style_bg_color(d, lv_color_hex(color), 0);
-        lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(d, 999, 0);
-    }
-    return icon;
+    return tinted_icon(parent, &fm_more_30, color);
 }
 
 lv_obj_t *icon_close(lv_obj_t *parent, uint32_t color, int size)
 {
-    lv_obj_t *icon = box(parent);
-    lv_obj_set_size(icon, size, size);
-    const int inset = size * 27 / 100;
-    const int lw = std::max(2, size / 14);
-    lv_point_precise_t a[] = {{inset, inset}, {size - inset, size - inset}};
-    lv_point_precise_t b[] = {{size - inset, inset}, {inset, size - inset}};
-    line_points(icon, a, 2, color, lw);
-    line_points(icon, b, 2, color, lw);
-    return icon;
+    const lv_image_dsc_t *src = size <= 12 ? &fm_close_11
+        : size <= 16 ? &fm_close_14
+        : size <= 20 ? &fm_close_19 : &fm_close_24;
+    return tinted_icon(parent, src, color);
 }
 
 lv_obj_t *icon_plus(lv_obj_t *parent, uint32_t color, int size)
 {
-    lv_obj_t *icon = box(parent);
-    lv_obj_set_size(icon, size, size);
-    const int inset = size / 5;
-    const int c = size / 2;
-    const int lw = std::max(2, size / 14);
-    lv_point_precise_t h[] = {{inset, c}, {size - inset, c}};
-    lv_point_precise_t v[] = {{c, inset}, {c, size - inset}};
-    line_points(icon, h, 2, color, lw);
-    line_points(icon, v, 2, color, lw);
-    return icon;
+    return tinted_icon(parent, size >= 32 ? &fm_plus_34 : &fm_plus_30, color);
 }
 
 lv_obj_t *icon_sort(lv_obj_t *parent, uint32_t color, int size)
 {
-    lv_obj_t *icon = box(parent);
-    lv_obj_set_size(icon, size, size);
-    const int x = size * 16 / 100;
-    const int lw = std::max(2, size / 15);
-    const int ys[3] = {size * 28 / 100, size * 50 / 100, size * 72 / 100};
-    const int lens[3] = {size * 55 / 100, size * 40 / 100, size * 25 / 100};
-    for (int i = 0; i < 3; i++)
-    {
-        lv_point_precise_t line[] = {{x, ys[i]}, {x + lens[i], ys[i]}};
-        line_points(icon, line, 2, color, lw);
-    }
-    const int ax = size * 76 / 100;
-    const int top = size * 60 / 100;
-    const int bottom = size * 84 / 100;
-    const int wing = size * 10 / 100;
-    lv_point_precise_t stem[] = {{ax, top}, {ax, bottom}};
-    lv_point_precise_t head[] = {{ax - wing, bottom - wing},
-                                 {ax, bottom}, {ax + wing, bottom - wing}};
-    line_points(icon, stem, 2, color, lw);
-    line_points(icon, head, 3, color, lw);
-    return icon;
+    return tinted_icon(parent, size >= 26 ? &fm_sort_28 : &fm_sort_22, color);
 }
 
 lv_obj_t *icon_eye(lv_obj_t *parent, uint32_t color, int size)
 {
-    lv_obj_t *icon = box(parent);
-    lv_obj_set_size(icon, size, size);
-    const int lw = std::max(2, size / 15);
-    const int c = size / 2;
-    const int rx = size * 40 / 100;
-    const int ry = size * 24 / 100;
-    lv_point_precise_t pts[25];
-    for (int i = 0; i < 24; i++)
-    {
-        const float a = 6.2831853f * (float)i / 24.0f;
-        pts[i].x = c + (lv_value_precise_t)(std::cos(a) * rx);
-        pts[i].y = c + (lv_value_precise_t)(std::sin(a) * ry);
-    }
-    pts[24] = pts[0];
-    line_points(icon, pts, 25, color, lw);
-    const int pupil = std::max(4, size / 5);
-    lv_obj_t *ring = box(icon);
-    lv_obj_set_size(ring, pupil, pupil);
-    lv_obj_set_pos(ring, c - pupil / 2, c - pupil / 2);
-    lv_obj_set_style_bg_opa(ring, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(ring, lw, 0);
-    lv_obj_set_style_border_color(ring, lv_color_hex(color), 0);
-    lv_obj_set_style_radius(ring, 999, 0);
-    return icon;
+    return tinted_icon(parent, size >= 26 ? &fm_eye_28 : &fm_eye_22, color);
 }
 
 lv_obj_t *icon_copy(lv_obj_t *parent, uint32_t color, int size)
 {
-    lv_obj_t *icon = box(parent);
-    lv_obj_set_size(icon, size, size);
-    const int lw = std::max(1, size / 15);
-    const int box_size = size * 46 / 100;
-    for (int i = 0; i < 2; i++)
-    {
-        lv_obj_t *part = box(icon);
-        lv_obj_set_size(part, box_size, box_size);
-        lv_obj_set_pos(part, size * (18 + i * 18) / 100,
-                       size * (18 + i * 18) / 100);
-        lv_obj_set_style_bg_opa(part, LV_OPA_TRANSP, 0);
-        lv_obj_set_style_border_width(part, lw + 1, 0);
-        lv_obj_set_style_border_color(part, lv_color_hex(color), 0);
-        lv_obj_set_style_radius(part, 2, 0);
-    }
-    return icon;
+    return tinted_icon(parent, size >= 26 ? &fm_copy_28 : &fm_copy_22, color);
 }
 
 lv_obj_t *icon_edit(lv_obj_t *parent, uint32_t color, int size)
 {
-    lv_obj_t *icon = box(parent);
-    lv_obj_set_size(icon, size, size);
-    const int lw = std::max(2, size / 15);
-    lv_point_precise_t body[] = {{size * 22 / 100, size * 78 / 100},
-                                 {size * 74 / 100, size * 26 / 100}};
-    lv_point_precise_t tip[] = {{size * 66 / 100, size * 20 / 100},
-                                {size * 78 / 100, size * 32 / 100}};
-    line_points(icon, body, 2, color, lw);
-    line_points(icon, tip, 2, color, lw);
-    return icon;
+    return tinted_icon(parent, size >= 26 ? &fm_pencil_28 : &fm_pencil_22, color);
 }
 
 lv_obj_t *icon_trash(lv_obj_t *parent, uint32_t color, int size)
 {
-    lv_obj_t *icon = box(parent);
-    lv_obj_set_size(icon, size, size);
-    const int lw = std::max(2, size / 15);
-    lv_point_precise_t lid[] = {{size * 25 / 100, size * 28 / 100},
-                                {size * 75 / 100, size * 28 / 100}};
-    lv_point_precise_t left[] = {{size * 33 / 100, size * 31 / 100},
-                                 {size * 37 / 100, size * 78 / 100}};
-    lv_point_precise_t right[] = {{size * 67 / 100, size * 31 / 100},
-                                  {size * 63 / 100, size * 78 / 100}};
-    lv_point_precise_t base[] = {{size * 37 / 100, size * 78 / 100},
-                                 {size * 63 / 100, size * 78 / 100}};
-    lv_point_precise_t handle[] = {{size * 42 / 100, size * 28 / 100},
-                                   {size * 42 / 100, size * 21 / 100},
-                                   {size * 58 / 100, size * 21 / 100},
-                                   {size * 58 / 100, size * 28 / 100}};
-    line_points(icon, lid, 2, color, lw);
-    line_points(icon, left, 2, color, lw);
-    line_points(icon, right, 2, color, lw);
-    line_points(icon, base, 2, color, lw);
-    line_points(icon, handle, 4, color, lw);
-    return icon;
+    return tinted_icon(parent, size >= 26 ? &fm_trash_28 : &fm_trash_22, color);
 }
 
 lv_obj_t *icon_folder_plus(lv_obj_t *parent, uint32_t color, int size)
 {
-    lv_obj_t *folder = icon_folder(parent, color, size);
-    lv_obj_t *plus = icon_plus(folder, color, size * 40 / 100);
-    lv_obj_set_pos(plus, size * 56 / 100, size * 56 / 100);
-    return folder;
+    return tinted_icon(parent, size >= 26 ? &fm_folderPlus_28 : &fm_folderPlus_22, color);
 }
 
 lv_obj_t *icon_file_plus(lv_obj_t *parent, uint32_t color, int size)
 {
-    lv_obj_t *file = icon_file(parent, color, size, Kind::File);
-    lv_obj_t *plus = icon_plus(file, color, size * 40 / 100);
-    lv_obj_set_pos(plus, size * 56 / 100, size * 56 / 100);
-    return file;
+    return tinted_icon(parent, size >= 26 ? &fm_filePlus_28 : &fm_filePlus_22, color);
 }
 
 lv_obj_t *icon_arrow_up(lv_obj_t *parent, uint32_t color, int size)
 {
-    lv_obj_t *icon = box(parent);
-    lv_obj_set_size(icon, size, size);
-    lv_point_precise_t stem[] = {{size / 2, size - 3}, {size / 2, 3}};
-    lv_point_precise_t head[] = {{size / 2 - 4, 7}, {size / 2, 3}, {size / 2 + 4, 7}};
-    line_points(icon, stem, 2, color, 2);
-    line_points(icon, head, 3, color, 2);
-    return icon;
+    return tinted_icon(parent, &fm_arrowUp_30, color);
 }
 
 lv_obj_t *icon_refresh(lv_obj_t *parent, uint32_t color, int size)
 {
-    lv_obj_t *icon = box(parent);
-    lv_obj_set_size(icon, size, size);
-    const int count = 24;
-    lv_point_precise_t points[count + 1] = {};
-    const float cx = size / 2.0f;
-    const float cy = size / 2.0f;
-    const float radius = std::max(3.0f, size / 2.0f - 2.0f);
-    const float pi = 3.14159265f;
-    for (int i = 0; i <= count; i++)
-    {
-        const float angle = (-55.0f + 290.0f * i / count) * pi / 180.0f;
-        points[i].x = cx + std::cos(angle) * radius;
-        points[i].y = cy + std::sin(angle) * radius;
-    }
-    line_points(icon, points, count + 1, color, 2);
-    const float angle = (-55.0f + 290.0f) * pi / 180.0f;
-    const float tx = -std::sin(angle);
-    const float ty = std::cos(angle);
-    const float nx = std::cos(angle);
-    const float ny = std::sin(angle);
-    const float tip_x = cx + nx * radius;
-    const float tip_y = cy + ny * radius;
-    lv_point_precise_t head[] = {
-        {tip_x - tx * 5 + nx * 3, tip_y - ty * 5 + ny * 3},
-        {tip_x, tip_y},
-        {tip_x - tx * 5 - nx * 3, tip_y - ty * 5 - ny * 3}};
-    line_points(icon, head, 3, color, 2);
-    return icon;
+    const lv_image_dsc_t *src = size >= 30 ? &fm_refresh_30
+        : size >= 26 ? &fm_refresh_28
+        : size >= 21 ? &fm_refresh_22 : &fm_refresh_19;
+    return tinted_icon(parent, src, color);
 }
 
 lv_obj_t *icon_root(lv_obj_t *parent, uint32_t color, int size)
 {
-    lv_obj_t *icon = box(parent);
-    lv_obj_set_size(icon, size, size);
-    lv_point_precise_t shield[] = {{size / 2, 2}, {size - 3, 5}, {size - 3, size / 2},
-                                   {size / 2, size - 2}, {3, size / 2}, {3, 5},
-                                   {size / 2, 2}};
-    line_points(icon, shield, 7, color, 2);
-    lv_point_precise_t slash[] = {{size / 3, size / 3}, {size * 2 / 3, size * 2 / 3}};
-    line_points(icon, slash, 2, color, 2);
-    return icon;
+    return tinted_icon(parent, size >= 24 ? &fm_root_28 : &fm_root_19, color);
 }
 
 lv_obj_t *icon_lock(lv_obj_t *parent, uint32_t color, int size)
 {
-    lv_obj_t *icon = box(parent);
-    lv_obj_set_size(icon, size, size);
-    lv_obj_t *body = box(icon);
-    lv_obj_set_size(body, size - 4, size / 2);
-    lv_obj_set_pos(body, 2, size / 2);
-    lv_obj_set_style_border_width(body, 2, 0);
-    lv_obj_set_style_border_color(body, lv_color_hex(color), 0);
-    lv_obj_set_style_radius(body, 2, 0);
-    lv_point_precise_t shackle[] = {{size / 4, size / 2}, {size / 4, size / 3},
-                                    {size * 3 / 4, size / 3}, {size * 3 / 4, size / 2}};
-    line_points(icon, shackle, 4, color, 2);
-    return icon;
+    return tinted_icon(parent, size >= 18 ? &fm_lock_19 : &fm_lock_15, color);
 }
 
 lv_obj_t *icon_star(lv_obj_t *parent, uint32_t color, int size, bool filled)
 {
-    lv_obj_t *star = label(parent, filled ? "★" : "☆", g.m.ui, color);
-    lv_obj_set_style_text_line_space(star, 0, 0);
-    (void)size;
-    return star;
+    const lv_image_dsc_t *src = filled
+        ? (size >= 24 ? &fm_starFilled_28 : &fm_starFilled_19)
+        : (size >= 24 ? &fm_star_28 : &fm_star_19);
+    return tinted_icon(parent, src, color);
 }
 
 lv_obj_t *place_icon(lv_obj_t *parent, Kind kind, uint32_t color, int size)
@@ -3334,17 +3063,19 @@ void open_menu(const std::vector<MenuItem> &items, bool above_preview, const cha
         lv_obj_set_style_bg_color(row, lv_color_hex(c_surface2()), 0);
         lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_HOVERED);
         flex_row(row, 10);
-        if (item.action == MenuAction::Refresh)
+        const uint32_t icon_color = item.danger ? c_danger() : c_dim();
+        const int icon_size = g.m.wide ? 28 : 19;
+        switch (item.action)
         {
-            icon_refresh(row, item.danger ? c_danger() : c_dim(), g.m.wide ? 28 : 19);
-        }
-        else if (item.symbol != nullptr)
-        {
-            label(row, item.symbol, g.m.symbol, item.danger ? c_danger() : c_dim());
-        }
-        else
-        {
-            place_icon(row, item.icon, item.danger ? c_danger() : c_dim(), g.m.wide ? 28 : 19);
+            case MenuAction::Refresh: icon_refresh(row, icon_color, icon_size); break;
+            case MenuAction::Sort: icon_sort(row, icon_color, icon_size); break;
+            case MenuAction::ToggleHidden: icon_eye(row, icon_color, icon_size); break;
+            case MenuAction::CopyPath: icon_copy(row, icon_color, icon_size); break;
+            case MenuAction::Rename: icon_edit(row, icon_color, icon_size); break;
+            case MenuAction::Delete: icon_trash(row, icon_color, icon_size); break;
+            case MenuAction::CreateFolder: icon_folder_plus(row, icon_color, icon_size); break;
+            case MenuAction::CreateFile: icon_file_plus(row, icon_color, icon_size); break;
+            default: place_icon(row, item.icon, icon_color, icon_size); break;
         }
         lv_obj_t *text = label(row, T(item.label), g.m.ui,
                                item.danger ? c_danger() : c_text());

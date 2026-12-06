@@ -51,9 +51,10 @@ Format:
 - app-host no longer decodes a full-screen wallpaper synchronously on every
   launch; it uses the theme background and starts the app sooner.
 - File manager icons now follow the prototype: header menu/info/more, FAB
-  plus, refresh/sort/eye/copy/edit/delete/create menu icons are drawn as line
-  icons; selected files and places get the left accent bar; path-meta and
-  drawer subtitle use the compact type size.
+  plus, refresh/sort/eye/copy/edit/delete/create menu icons are rasterized from
+  the prototype SVGs (the same approach as Settings/Terminal) instead of
+  hand-drawn LVGL lines; selected files and places get the left accent bar;
+  path-meta and drawer subtitle use the compact type size.
 - File manager: touch scrolling no longer leaves multiple hover rows
   highlighted; scrolling clears the selection; folder rows show
   `Folder · N items`; the more menu says "Hide files" and the overlay stays
