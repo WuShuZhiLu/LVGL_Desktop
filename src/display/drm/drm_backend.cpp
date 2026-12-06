@@ -506,6 +506,12 @@ bool DrmDisplayBackend::init_cursor_plane()
             {
                 m_cursor_alpha_prop = prop->prop_id;
             }
+            else if (strcmp(prop->name, "zpos") == 0 &&
+                     prop->count_values >= 2)
+            {
+                m_cursor_zpos_prop = prop->prop_id;
+                m_cursor_zpos_value = prop->values[1];
+            }
             drmModeFreeProperty(prop);
         }
         drmModeFreeObjectProperties(props);
@@ -519,6 +525,11 @@ bool DrmDisplayBackend::init_cursor_plane()
     {
         drmModeObjectSetProperty(m_fd, m_cursor_plane, DRM_MODE_OBJECT_PLANE,
                                  m_cursor_alpha_prop, 0xffff);
+    }
+    if (m_cursor_zpos_prop != 0)
+    {
+        drmModeObjectSetProperty(m_fd, m_cursor_plane, DRM_MODE_OBJECT_PLANE,
+                                 m_cursor_zpos_prop, m_cursor_zpos_value);
     }
 
     int unused_w = 0, unused_h = 0;

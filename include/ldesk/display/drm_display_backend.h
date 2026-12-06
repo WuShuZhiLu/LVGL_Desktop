@@ -107,6 +107,8 @@ private:
     uint32_t m_cursor_blend_prop = 0;
     uint64_t m_cursor_blend_value = 0;
     uint32_t m_cursor_alpha_prop = 0;
+    uint32_t m_cursor_zpos_prop = 0;
+    uint64_t m_cursor_zpos_value = 0;
     uint32_t m_cursor_fb = 0;
     uint32_t m_cursor_handle = 0;
     uint32_t m_cursor_pitch = 0;
