@@ -81,6 +81,9 @@ Format:
 - Input: libinput rescans `/dev/input` every 500 ms while idle, so a hotplugged
   mouse/keyboard is picked up without a restart; pointer motion is coalesced to
   the latest position each frame, removing high-rate mouse lag.
+- The input capture thread is pinned to a dedicated CPU and tries SCHED_FIFO
+  priority 20 (falling back to nice -20); hotplug scans stop once a mouse and
+  keyboard are present, reducing UI-render preemption of libinput dispatch.
 - Files: cancelling the more menu no longer jumps the list to the bottom;
   row buttons no longer auto-scroll when focused, and the previous scroll
   position is restored on cancel.

@@ -16,6 +16,7 @@
 #include <cstring>
 
 #include <pthread.h>
+#include <sched.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -138,16 +139,38 @@ void InputRouter::capture_loop()
        low-priority RT class is enough for the short dispatch path; if the
        process lacks RLIMIT_RTPRIO (e.g. host tests), fall back to nice -10. */
     pthread_setname_np(pthread_self(), "ldesk-input");
+
+    /* Keep the libinput dispatch thread on its own core.  The UI thread can
+       spend tens of milliseconds rasterizing a frame; without affinity a
+       non-RT capture thread gets scheduled late and libinput reports
+       "event processing lagging behind". */
+    const long cpu_count = sysconf(_SC_NPROCESSORS_ONLN);
+    if (cpu_count > 1)
+    {
+        cpu_set_t set;
+        CPU_ZERO(&set);
+        CPU_SET((int)cpu_count - 1, &set);
+        const int aff_rc = pthread_setaffinity_np(pthread_self(), sizeof(set), &set);
+        if (aff_rc == 0)
+        {
+            LDESK_LOGI("input: capture thread pinned to cpu%ld", cpu_count - 1);
+        }
+        else
+        {
+            LDESK_LOGW("input: capture affinity failed: %s", strerror(aff_rc));
+        }
+    }
+
     struct sched_param param = {};
-    param.sched_priority = 10;
+    param.sched_priority = 20;
     const int rt_rc = pthread_setschedparam(pthread_self(), SCHED_FIFO, &param);
     if (rt_rc == 0)
     {
-        LDESK_LOGI("input: capture thread SCHED_FIFO priority 10");
+        LDESK_LOGI("input: capture thread SCHED_FIFO priority 20");
     }
-    else if (setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -10) == 0)
+    else if (setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -20) == 0)
     {
-        LDESK_LOGW("input: SCHED_FIFO unavailable (%s), using nice -10",
+        LDESK_LOGW("input: SCHED_FIFO unavailable (%s), using nice -20",
                    strerror(rt_rc));
     }
     else

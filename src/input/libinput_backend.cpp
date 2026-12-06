@@ -305,7 +305,8 @@ int LibinputInputBackend::poll(InputEvent *events, int max, int timeout_ms)
        keyboards/mice need a cheap directory rescan. Do it only while idle
        and at most every 500 ms; it stays off the active-event path. */
     const uint32_t now = input_now_ms();
-    if (ready == 0 && now - m_last_scan_ms >= 500)
+    if (ready == 0 && (!m_has_mouse || !m_has_keyboard) &&
+        now - m_last_scan_ms >= 500)
     {
         m_last_scan_ms = now;
         scan_auto_devices();
