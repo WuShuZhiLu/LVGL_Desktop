@@ -44,6 +44,12 @@ Format:
   temperature subtitles no longer overlap the progress bar.
 - Settings About uses larger keys, values and row heights in compact mode, and
   switches to one column in portrait.
+- Restored the page-scroll hit target so dragging on blank areas scrolls
+  Settings pages; About rows are taller so separator lines no longer clip text.
+- Theme and wallpaper selection preview immediately in Settings. Wallpaper
+  selection now rebuilds only the current page, without losing scroll position.
+- app-host no longer decodes a full-screen wallpaper synchronously on every
+  launch; it uses the theme background and starts the app sooner.
 - File manager header and row icons now follow the prototype ratios (button
   icons at 42%, row icons at 34 px), with matching row padding and gaps.
 - The input capture thread now runs at a low real-time priority to reduce

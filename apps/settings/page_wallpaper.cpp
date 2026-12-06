@@ -168,7 +168,18 @@ void choose_wallpaper(const std::string &path)
 {
     ldesk_app_settings_set("ui.wallpaper", path.c_str());
     g.wallpaper = path;
-    rebuild_all();
+    /* Only the wallpaper page changes: keep the sidebar/header and scroll
+       position stable, and make the preview feel instant. */
+    if (g.current == Page::Wallpaper && g.page != nullptr)
+    {
+        lv_obj_clean(g.page);
+        render_wallpaper();
+        update_header();
+    }
+    else
+    {
+        rebuild_all();
+    }
 }
 
 std::string extension_text(const std::string &path)

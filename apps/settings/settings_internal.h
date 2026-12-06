@@ -310,6 +310,7 @@ void render_debug();
 
 /* lifecycle / cross-page */
 void rebuild_all();
+void update_header();
 void start_hw_timer();
 void hw_timer_cb(lv_timer_t *timer);
 void refresh_hw();

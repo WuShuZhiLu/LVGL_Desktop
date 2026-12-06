@@ -16,7 +16,6 @@
 #include <ldesk/i18n.h>
 #include <ldesk/theme.h>
 #include <ldesk/ui/font.h>
-#include <ldesk/image.h>
 
 #include <lvgl.h>
 
@@ -89,9 +88,6 @@ bool g_closing = false;
 int g_exit_fd = -1;
 void *g_handle = nullptr;
 lv_obj_t *g_parent = nullptr;
-lv_image_dsc_t g_wallpaper_dsc;
-ldesk_raw_image_t g_wallpaper_raw;
-
 using AppDeinit = void (*)(void);
 
 void on_term(int)
@@ -168,27 +164,6 @@ bool load_app(const char *so_path)
 namespace
 {
 
-void add_wallpaper_background(int w, int h)
-{
-    const char *env = getenv("LDESK_WALLPAPER");
-    std::string path = ldesk_settings_get("ui.wallpaper", "");
-    if (path.empty() && env != nullptr) path = env;
-    if (path.empty()) return;
-    if (ldesk_image_cover(path.c_str(), w, h, &g_wallpaper_raw) != LDESK_OK) return;
-    g_wallpaper_dsc = {};
-    g_wallpaper_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-    g_wallpaper_dsc.header.cf = LV_COLOR_FORMAT_ARGB8888;
-    g_wallpaper_dsc.header.w = w;
-    g_wallpaper_dsc.header.h = h;
-    g_wallpaper_dsc.header.stride = w * 4;
-    g_wallpaper_dsc.data_size = (uint32_t)w * h * 4;
-    g_wallpaper_dsc.data = g_wallpaper_raw.data;
-    lv_obj_t *img = lv_image_create(lv_screen_active());
-    lv_image_set_src(img, &g_wallpaper_dsc);
-    lv_obj_set_size(img, w, h);
-    lv_obj_set_pos(img, 0, 0);
-    lv_obj_move_to_index(img, 0);
-}
 
 void intro_anim_cb(void *var, int32_t value)
 {
@@ -355,12 +330,11 @@ int main()
         setenv("LDESK_HAS_KEYBOARD", "1", 1);
     }
 
-    /* 应用进程没有 Shell 的壁纸:用主题底色,避免默认白底配白字 */
+    /* 应用进程不重复解码桌面壁纸:app 根容器本身不透明,启动时先把
+       主题底色铺上,省掉每次启动一次全屏 JPEG 解码。 */
     const ldesk_theme_t *th = ldesk_theme_current();
     lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(th->bg), 0);
     lv_obj_set_style_bg_opa(lv_screen_active(), LV_OPA_COVER, 0);
-    add_wallpaper_background((int)lv_display_get_horizontal_resolution(disp),
-                             (int)lv_display_get_vertical_resolution(disp));
 
     LDESK_LOGI("app-host: loading app %s", so_path.c_str());
     if (!load_app(so_path.c_str()))

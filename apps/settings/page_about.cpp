@@ -19,7 +19,7 @@ lv_obj_t *about_cell(lv_obj_t *parent, const char *key, const std::string &value
     lv_obj_t *cell = box(parent);
     lv_obj_set_flex_grow(cell, 1);
     lv_obj_set_width(cell, 1);
-    lv_obj_set_height(cell, g.compact ? 54 : 40);
+    lv_obj_set_height(cell, g.compact ? 60 : 40);
     lv_obj_set_style_pad_top(cell, g.compact ? 6 : 5, 0);
     lv_obj_set_style_pad_bottom(cell, g.compact ? 5 : 4, 0);
     lv_obj_set_style_pad_right(cell, 8, 0);

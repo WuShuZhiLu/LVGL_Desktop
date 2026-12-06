@@ -1326,6 +1326,9 @@ void rebuild_all()
     lv_obj_set_style_pad_top(scroll, g.page_pad_y, 0);
     lv_obj_set_style_pad_bottom(scroll, g.page_pad_bottom, 0);
     lv_obj_add_flag(scroll, LV_OBJ_FLAG_SCROLLABLE);
+    /* box() clears CLICKABLE; a scroll container must remain a hit-test
+       target or dragging on blank page areas cannot start a scroll. */
+    lv_obj_add_flag(scroll, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_scroll_dir(scroll, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(scroll, LV_SCROLLBAR_MODE_AUTO);
     lv_obj_set_style_width(scroll, 6, LV_PART_SCROLLBAR);
