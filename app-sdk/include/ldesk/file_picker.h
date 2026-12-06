@@ -26,6 +26,24 @@ enum class FilePickerKind
 
 class FilePicker
 {
+private:
+    static const lv_font_t *font()
+    {
+        static lv_font_t combined = {};
+        static bool ready = false;
+        if (!ready)
+        {
+            const lv_font_t *base = ldesk_app_font_cjk(14);
+            if (base != nullptr)
+            {
+                combined = *base;
+                combined.fallback = &lv_font_montserrat_14;
+            }
+            ready = true;
+        }
+        return combined.fallback != nullptr ? &combined : &lv_font_montserrat_14;
+    }
+
 public:
     static void open(const std::string &start_dir, FilePickerKind kind,
                      std::function<void(const std::string &)> on_pick)
@@ -115,12 +133,12 @@ public:
         lv_obj_t *file_table = lv_file_explorer_get_file_table(explorer);
         if (file_table != nullptr)
         {
-            lv_obj_set_style_text_font(file_table, ldesk_app_font_cjk(14), 0);
+            lv_obj_set_style_text_font(file_table, font(), 0);
         }
         lv_obj_t *path_label = lv_file_explorer_get_path_label(explorer);
         if (path_label != nullptr)
         {
-            lv_obj_set_style_text_font(path_label, ldesk_app_font_cjk(14), 0);
+            lv_obj_set_style_text_font(path_label, font(), 0);
             std::string pretty = start;
             if (pretty.size() > 2 && pretty[0] == 'S' && pretty[1] == ':')
             {

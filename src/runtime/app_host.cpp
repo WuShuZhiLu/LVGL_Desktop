@@ -420,6 +420,15 @@ int main()
     if (sim_mode)
     {
         LDESK_LOGD("app-host: intro animation done");
+        const char *open_app = getenv("LDESK_APP_HOST_SIM_OPEN_APP");
+        const char *open_file = getenv("LDESK_APP_HOST_SIM_OPEN_FILE");
+        const char *open_when = getenv("LDESK_APP_HOST_SIM_OPEN_WHEN");
+        if (open_app != nullptr && open_file != nullptr &&
+            (open_when == nullptr || strstr(so_path.c_str(), open_when) != nullptr))
+        {
+            LDESK_LOGI("app-host: sim open request %s (%s)", open_app, open_file);
+            ldesk_app_open_file(open_app, open_file);
+        }
     }
     const uint32_t sim_exit_ms = (uint32_t)env_int("LDESK_APP_HOST_SIM_EXIT_MS", 4000);
     const uint32_t sim_home_ms = (uint32_t)env_int("LDESK_APP_HOST_SIM_HOME_MS", 0);
