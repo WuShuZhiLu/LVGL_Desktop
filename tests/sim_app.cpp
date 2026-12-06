@@ -66,6 +66,12 @@ extern "C" void ldesk_app_request_home(void)
     printf("sim_app: close requested\n");
 }
 
+extern "C" void ldesk_app_open_file(const char *app_id, const char *path)
+{
+    printf("sim_app: open %s (%s)\n", app_id != nullptr ? app_id : "?",
+           path != nullptr ? path : "?");
+}
+
 namespace
 {
 

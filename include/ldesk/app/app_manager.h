@@ -54,6 +54,11 @@ public:
     bool launch(const std::string &id);
 
     /**
+     * @brief  启动应用并传入文件路径;后台已有该应用时先关闭再重开
+     */
+    bool launch_with_file(const std::string &id, const std::string &path);
+
+    /**
      * @brief  关闭应用;若是前台应用则前台清空
      */
     void close(const std::string &id);

@@ -258,6 +258,8 @@ void open_more_menu();
 void open_create_menu();
 void open_about_sheet();
 void open_preview(const std::string &name);
+const char *preview_external_app(const Entry &entry);
+void open_entry_external(const Entry &entry);
 void build_window_controls(lv_obj_t *parent, int size);
 void rebuild_ui(bool keep_selected);
 void refresh_all();
@@ -349,7 +351,22 @@ std::string extension(const std::string &name)
 bool is_image_name(const std::string &name)
 {
     const std::string ext = extension(name);
-    return ext == "jpg" || ext == "jpeg" || ext == "png";
+    return ext == "jpg" || ext == "jpeg" || ext == "png" ||
+           ext == "bmp" || ext == "webp";
+}
+
+bool is_audio_name(const std::string &name)
+{
+    const std::string ext = extension(name);
+    return ext == "mp3" || ext == "flac" || ext == "wav" || ext == "ogg" ||
+           ext == "m4a" || ext == "aac" || ext == "opus" || ext == "wma";
+}
+
+bool is_video_name(const std::string &name)
+{
+    const std::string ext = extension(name);
+    return ext == "mp4" || ext == "mkv" || ext == "avi" || ext == "mov" ||
+           ext == "webm" || ext == "ts" || ext == "m4v" || ext == "flv";
 }
 
 bool is_text_name(const std::string &name)
@@ -2466,10 +2483,15 @@ void preview_unsupported(lv_obj_t *body, const Entry &entry, bool empty)
     label(wrap, empty ? T("filemgr.emptyFile") : T("filemgr.cannotPreview"), g.m.ui, c_text());
     label(wrap, F("%s · %s", kind_name(entry).c_str(), format_size(entry.size).c_str()).c_str(),
           g.m.small, c_dim());
-    lv_obj_t *open = text_button(wrap, T("filemgr.open"), c_accent(), 0xffffff,
+    lv_obj_t *open = text_button(wrap,
+                                 T(preview_external_app(entry) != nullptr
+                                       ? "filemgr.openWith" : "filemgr.open"),
+                                 c_accent(), 0xffffff,
                                  g.m.compact ? 140 : 110, g.m.compact ? 54 : 42, g.m.small);
-    lv_obj_add_event_cb(open, [](lv_event_t *) { toast(T("filemgr.openHint")); },
-                        LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(open, [](lv_event_t *e) {
+        Entry *entry = static_cast<Entry *>(lv_event_get_user_data(e));
+        if (entry != nullptr) open_entry_external(*entry);
+    }, LV_EVENT_CLICKED, const_cast<Entry *>(&entry));
 }
 
 void preview_body(lv_obj_t *body, const Entry &entry, int max_w, int max_h)
@@ -2587,6 +2609,26 @@ void add_info_row(lv_obj_t *parent, const char *key, const std::string &value, b
     lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
 }
 
+const char *preview_external_app(const Entry &entry)
+{
+    if (entry.dir) return nullptr;
+    if (is_image_name(entry.name)) return "imageviewer";
+    if (is_audio_name(entry.name) || is_video_name(entry.name)) return "mediaplayer";
+    return nullptr;
+}
+
+void open_entry_external(const Entry &entry)
+{
+    const char *app = preview_external_app(entry);
+    if (app == nullptr)
+    {
+        toast(T("filemgr.openHint"));
+        return;
+    }
+    ldesk_app_open_file(app, entry.path.c_str());
+    close_overlay();
+}
+
 void open_preview(const std::string &name)
 {
     const int index = find_entry(name);
@@ -2625,6 +2667,15 @@ void open_preview(const std::string &name)
         lv_obj_set_flex_grow(title, 1);
         lv_obj_set_width(title, 1);
         lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+        if (preview_external_app(entry) != nullptr)
+        {
+            lv_obj_t *open = circle_button(head, g.m.button, false);
+            lv_obj_t *glyph = label(open, LV_SYMBOL_PLAY, g.m.symbol, c_text());
+            lv_obj_center(glyph);
+            lv_obj_add_event_cb(open, [](lv_event_t *e) {
+                open_entry_external(*static_cast<Entry *>(lv_event_get_user_data(e)));
+            }, LV_EVENT_CLICKED, const_cast<Entry *>(&entry));
+        }
         lv_obj_t *more = circle_button(head, g.m.button, false);
         lv_obj_center(icon_more(more, c_text(), g.m.button * 46 / 100));
         lv_obj_add_event_cb(more, [](lv_event_t *) { open_preview_menu(); }, LV_EVENT_CLICKED, nullptr);
@@ -2704,12 +2755,17 @@ void open_preview(const std::string &name)
     lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
     label(copy, F("%s · %s · %s", kind_name(entry).c_str(), format_size(entry.size).c_str(),
                   format_time(entry.mtime).c_str()).c_str(), g.m.small, c_dim());
-    lv_obj_t *open = text_button(head, T("filemgr.open"), c_surface(), c_text(),
-                                 g.m.wide ? 88 : 64, g.m.wide ? 52 : 38, g.m.small);
+    const bool external_open = preview_external_app(entry) != nullptr;
+    lv_obj_t *open = text_button(head,
+                                 T(external_open ? "filemgr.openWith" : "filemgr.open"),
+                                 c_surface(), c_text(),
+                                 g.m.wide ? 110 : 76, g.m.wide ? 52 : 38, g.m.small);
     lv_obj_set_style_border_width(open, 1, 0);
     lv_obj_set_style_border_color(open, lv_color_hex(c_border()), 0);
-    lv_obj_add_event_cb(open, [](lv_event_t *) { toast(T("filemgr.openHint")); },
-                        LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(open, [](lv_event_t *e) {
+        Entry *entry = static_cast<Entry *>(lv_event_get_user_data(e));
+        if (entry != nullptr) open_entry_external(*entry);
+    }, LV_EVENT_CLICKED, const_cast<Entry *>(&entry));
     lv_obj_t *more = circle_button(head, g.m.wide ? 48 : 34, false);
     lv_obj_center(icon_more(more, c_text(), (g.m.wide ? 48 : 34) * 42 / 100));
     lv_obj_add_event_cb(more, [](lv_event_t *) { open_preview_menu(); }, LV_EVENT_CLICKED, nullptr);

@@ -192,6 +192,25 @@ const lv_image_dsc_t *app_icon_image(const AppInfo &app, int size)
 }
 
 /**
+ * @brief  Common press feedback for launch/dock icons.
+ * @note   Animating bg_opa is a plain fill; scaling the button would create a
+ *         transform layer per icon.
+ */
+const lv_style_transition_dsc_t *icon_press_transition()
+{
+    static lv_style_transition_dsc_t transition;
+    static const lv_style_prop_t props[] = {LV_STYLE_BG_OPA, 0};
+    static bool ready = false;
+    if (!ready)
+    {
+        lv_style_transition_dsc_init(&transition, props,
+                                     lv_anim_path_ease_out, 80, 0, nullptr);
+        ready = true;
+    }
+    return &transition;
+}
+
+/**
  * @brief 创建应用图标:直接显示包内 PNG + 可选下方文字,不额外套纯色框
  * @param show_label  false for dock icons (icons only)
  */
@@ -217,6 +236,19 @@ lv_obj_t *make_app_icon(lv_obj_t *parent, const AppInfo &app, bool show_label = 
     lv_obj_set_style_pad_gap(btn, rail ? (int)((large ? 6 : 5) * g_shell.scale)
                                        : (int)(3 * g_shell.scale), 0);
     lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_radius(btn, (int)(10 * g_shell.scale), 0);
+    static const bool has_mouse = []() {
+        const char *value = getenv("LDESK_HAS_MOUSE");
+        return value != nullptr && strcmp(value, "1") == 0;
+    }();
+    if (has_mouse)
+    {
+        lv_obj_set_style_bg_color(btn, text_color(), LV_STATE_HOVERED);
+        lv_obj_set_style_bg_opa(btn, 14, LV_STATE_HOVERED);
+    }
+    lv_obj_set_style_bg_color(btn, text_color(), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(btn, 26, LV_STATE_PRESSED);
+    lv_obj_set_style_transition(btn, icon_press_transition(), 0);
     lv_obj_set_style_border_width(btn, 0, 0);
     lv_obj_set_style_shadow_width(btn, 0, 0);
     add_to_focus_group(btn);
@@ -383,6 +415,18 @@ void dock_show_bubble(const AppInfo &app, lv_obj_t *anchor)
     g_shell.dock_bubble_app = app.id;
     lv_obj_add_event_cb(bubble, dock_close_bubble_cb, LV_EVENT_CLICKED,
                         const_cast<AppInfo *>(&app));
+
+    /* Small pop-in so the long-press close affordance does not appear as a
+       hard cut. The bubble is tiny, so the opacity layer stays cheap. */
+    lv_obj_set_style_opa(bubble, LV_OPA_TRANSP, 0);
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, bubble);
+    lv_anim_set_values(&anim, 0, 255);
+    lv_anim_set_duration(&anim, 120);
+    lv_anim_set_path_cb(&anim, lv_anim_path_ease_out);
+    lv_anim_set_exec_cb(&anim, wallpaper_fade_cb);
+    lv_anim_start(&anim);
 }
 
 void dock_long_pressed(lv_event_t *e)
@@ -432,6 +476,16 @@ void open_app(const std::string &id)
     {
         g_shell.mgr->launch(app->id);
     }
+
+    /* A foreground app can ask the Shell to open a file in another app.  The
+       request arrives on the app-host control socket before it backgrounds. */
+    std::string next_id;
+    std::string next_file;
+    while (g_shell.mgr->process_runtime().take_pending_launch(next_id, next_file))
+    {
+        g_shell.mgr->launch_with_file(next_id, next_file);
+    }
+
     desktop_refresh();
     dock_refresh();
 }
@@ -1135,5 +1189,11 @@ extern "C" void ldesk_app_request_home(void)
     /* inprocess 运行时没有独立进程可挂起,退化为关闭;process 运行时由
        app-host 自己实现同名符号。 */
     lv_async_call(close_foreground_async, nullptr);
+}
+
+extern "C" void ldesk_app_open_file(const char *, const char *)
+{
+    /* inprocess 调试运行时没有跨应用启动通道;process 运行时由 app-host
+       把请求发给 Shell。 */
 }
 } /* namespace ldesk */

@@ -48,6 +48,11 @@ Format:
   play/pause/previous/next, progress and duration, video frames. It prefers
   system `gst-launch-1.0` or `ffmpeg/ffplay` and shows a clear message when no
   backend is available.
+- Images and media are no longer scanned from default folders. Use the top-right
+  `+` file picker to add them; the list is persisted and restored on next launch.
+- File manager previews now offer "Open with": images go to Image Viewer, music/
+  video to Media Player. The Shell forwards the file launch request over the
+  app-host control channel.
 - The Shell dock now grows with the number of fixed apps, so five dock apps
   fit at 800×480 without overflow.
 

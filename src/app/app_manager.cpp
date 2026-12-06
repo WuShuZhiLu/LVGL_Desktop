@@ -36,6 +36,7 @@ AppManager::~AppManager()
     }
     m_instances.clear();
     m_foreground = nullptr;
+    m_process->wait_for_children(1000);
 }
 
 void AppManager::init(lv_obj_t *content_area)
@@ -113,6 +114,30 @@ bool AppManager::launch(const std::string &id)
     return foreground(id);
 }
 
+bool AppManager::launch_with_file(const std::string &id, const std::string &path)
+{
+    AppInfo *app = find(id);
+    if (app == nullptr)
+    {
+        LDESK_LOGW("launch_with_file: no such app '%s'", id.c_str());
+        return false;
+    }
+    if (!app->running() && m_runtime_name != "process")
+    {
+        return launch(id);
+    }
+
+    /* Re-opening a background app with a file is intentionally a restart:
+       it guarantees the app sees LDESK_APP_FILE during init. */
+    if (app->instance != nullptr)
+    {
+        if (m_foreground == app->instance) m_foreground = nullptr;
+        stop_instance(app->instance);
+    }
+    m_process->set_next_file(path);
+    return launch(id);
+}
+
 void AppManager::stop_instance(AppInstance *inst)
 {
     if (inst == nullptr)
@@ -160,6 +185,9 @@ void AppManager::close_all()
         m_foreground = nullptr;
         stop_instance(inst);
     }
+    /* Process apps reap on a worker thread; a restart/exit must not leave
+       app-host zombies behind. */
+    m_process->wait_for_children(1000);
 }
 
 bool AppManager::foreground(const std::string &id)

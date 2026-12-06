@@ -7,7 +7,9 @@
 #include <ldesk/app.h>
 #include <ldesk/app_ui.h>
 #include <ldesk/async_task.h>
+#include <ldesk/file_picker.h>
 #include <ldesk/layout.h>
+#include <ldesk/settings.h>
 #include <ldesk/swipe_gesture.h>
 #include <ldesk/theme.h>
 
@@ -48,6 +50,7 @@ constexpr size_t kVideoBytes = (size_t)kVideoW * kVideoH * 3;
 constexpr int kMaxFiles = 240;
 
 const char *T(const char *key);
+void rebuild();
 
 enum class MediaKind
 {
@@ -86,6 +89,7 @@ struct State
     int queue_index = -1;
     bool player_view = false;
     std::string current_path;
+    std::string picker_dir;
     lv_obj_t *root = nullptr;
     lv_obj_t *list_scroll = nullptr;
     lv_obj_t *video_area = nullptr;
@@ -669,38 +673,90 @@ void symbol_button(lv_obj_t *btn, const char *symbol, uint32_t color)
     lv_obj_center(text);
 }
 
-void scan_media()
+void save_files()
+{
+    std::string text;
+    for (const MediaFile &file : g.files)
+    {
+        if (!text.empty()) text += '\n';
+        text += file.path;
+    }
+    ldesk_app_settings_set("mediaplayer.files", text.c_str());
+}
+
+void load_files()
 {
     g.files.clear();
-    const std::string home = home_dir();
-    const char *dirs[] = {"Music", "Videos", "Download", "Downloads"};
-    for (const char *relative : dirs)
+    const std::string text = ldesk_settings_get("mediaplayer.files", "");
+    size_t start = 0;
+    while (start < text.size() && g.files.size() < kMaxFiles)
     {
-        const std::string dir = home + "/" + relative;
-        DIR *handle = opendir(dir.c_str());
-        if (handle == nullptr) continue;
-        struct dirent *entry = nullptr;
-        while ((entry = readdir(handle)) != nullptr)
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) end = text.size();
+        std::string path = text.substr(start, end - start);
+        start = end + 1;
+        if (path.empty()) continue;
+        struct stat st = {};
+        if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        const std::string name = base_name(path);
+        const bool video = is_video_ext(name);
+        const bool audio = is_audio_ext(name);
+        if (!video && !audio) continue;
+        bool duplicate = false;
+        for (const MediaFile &file : g.files)
         {
-            const std::string name(entry->d_name);
-            if (name.empty() || name[0] == '.') continue;
-            const bool video = is_video_ext(name);
-            const bool audio = is_audio_ext(name);
-            if (!video && !audio) continue;
-            const std::string path = join_path(dir, name);
-            struct stat st = {};
-            if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+            if (file.path == path)
+            {
+                duplicate = true;
+                break;
+            }
+        }
+        if (!duplicate)
+        {
             g.files.push_back({name, path, video ? MediaKind::Video
                                                  : MediaKind::Audio});
-            if (g.files.size() >= kMaxFiles) break;
         }
-        closedir(handle);
     }
-    std::sort(g.files.begin(), g.files.end(),
-              [](const MediaFile &a, const MediaFile &b) {
-                  if (a.kind != b.kind) return a.kind == MediaKind::Audio;
-                  return strcasecmp(a.name.c_str(), b.name.c_str()) < 0;
-              });
+}
+
+void add_file(const std::string &path)
+{
+    struct stat st = {};
+    if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return;
+    const std::string name = base_name(path);
+    const bool video = is_video_ext(name);
+    const bool audio = is_audio_ext(name);
+    if (!video && !audio) return;
+    for (const MediaFile &file : g.files)
+    {
+        if (file.path == path) return;
+    }
+    g.files.push_back({name, path, video ? MediaKind::Video : MediaKind::Audio});
+    save_files();
+}
+
+void scan_media()
+{
+    load_files();
+}
+
+void pick_media()
+{
+    std::string dir = g.picker_dir;
+    struct stat st = {};
+    if (dir.empty() || stat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
+    {
+        dir = home_dir();
+    }
+    ldesk::FilePicker::open(dir, ldesk::FilePickerKind::Media,
+        [](const std::string &path) {
+            g.picker_dir = parent_path(path);
+            ldesk_app_settings_set("mediaplayer.dir", g.picker_dir.c_str());
+            add_file(path);
+            const std::string name = base_name(path);
+            g.tab = is_video_ext(name) ? 1 : 0;
+            rebuild();
+        });
 }
 
 std::vector<int> tab_indices()
@@ -945,6 +1001,10 @@ void build_header(lv_obj_t *root)
 
     if (!g.player_view)
     {
+        lv_obj_t *add = circle_button(header, m.button);
+        symbol_button(add, LV_SYMBOL_PLUS, c_text());
+        lv_obj_add_event_cb(add, [](lv_event_t *) { pick_media(); },
+                            LV_EVENT_CLICKED, nullptr);
         lv_obj_t *refresh = circle_button(header, m.button);
         symbol_button(refresh, LV_SYMBOL_REFRESH, c_text());
         lv_obj_add_event_cb(refresh, [](lv_event_t *) {
@@ -1008,6 +1068,15 @@ void build_library(lv_obj_t *root)
                               LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         label(empty, T("media.empty"), font_at(20), c_dim());
         label(empty, T("media.emptyHint"), font_at(14), c_dim());
+        lv_obj_t *add = lv_button_create(empty);
+        lv_obj_set_size(add, 160, 42);
+        lv_obj_set_style_radius(add, 8, 0);
+        lv_obj_set_style_bg_color(add, lv_color_hex(c_accent()), 0);
+        lv_obj_set_style_bg_opa(add, LV_OPA_COVER, 0);
+        lv_obj_t *txt = label(add, T("picker.addMedia"), font_at(16), 0xffffff);
+        lv_obj_center(txt);
+        lv_obj_add_event_cb(add, [](lv_event_t *) { pick_media(); },
+                            LV_EVENT_CLICKED, nullptr);
         return;
     }
 
@@ -1282,12 +1351,15 @@ extern "C" int ldesk_app_main(lv_obj_t *parent)
     fprintf(stderr, "mediaplayer: backend gst=%d ffmpeg=%d ffplay=%d ffprobe=%d\n",
             available.gst ? 1 : 0, available.ffmpeg ? 1 : 0,
             available.ffplay ? 1 : 0, available.ffprobe ? 1 : 0);
-    scan_media();
+    g.picker_dir = ldesk_settings_get("mediaplayer.dir", "");
+    if (g.picker_dir.empty()) g.picker_dir = home_dir();
+    load_files();
 
     const char *initial = getenv("LDESK_APP_FILE");
     if (initial != nullptr && initial[0] != '\0')
     {
         const std::string path(initial);
+        add_file(path);
         for (size_t i = 0; i < g.files.size(); i++)
         {
             if (g.files[i].path == path)

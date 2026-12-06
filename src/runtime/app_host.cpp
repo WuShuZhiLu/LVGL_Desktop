@@ -87,6 +87,7 @@ volatile sig_atomic_t g_running = 1;
 volatile sig_atomic_t g_close_requested = 0;
 volatile sig_atomic_t g_home_requested = 0;
 bool g_closing = false;
+uint32_t g_close_anim_start = 0;
 int g_exit_fd = -1;
 void *g_handle = nullptr;
 lv_obj_t *g_parent = nullptr;
@@ -173,8 +174,11 @@ void intro_anim_cb(void *var, int32_t value)
     if (value < 0) value = 0;
     if (value > 255) value = 255;
     lv_obj_set_style_opa(obj, (lv_opa_t)value, 0);
-    const int32_t scale = 235 + (256 - 235) * value / 255;
-    lv_obj_set_style_transform_scale(obj, scale, 0);
+    /* A full-screen transform_scale forces LVGL to render the whole app into
+       an offscreen layer and scale it back on the CPU (about 5x a normal
+       frame).  A tiny vertical settle plus the opacity fade keeps the intent
+       without that layer. */
+    lv_obj_set_style_translate_y(obj, 14 - 14 * value / 255, 0);
 }
 
 void start_intro_animation(lv_obj_t *obj)
@@ -182,15 +186,27 @@ void start_intro_animation(lv_obj_t *obj)
     if (obj == nullptr) return;
     lv_obj_update_layout(obj);
     lv_obj_set_style_opa(obj, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_transform_scale(obj, 235, 0);
-    lv_obj_set_style_transform_pivot_x(obj, (int32_t)(lv_obj_get_width(obj) / 2), 0);
-    lv_obj_set_style_transform_pivot_y(obj, (int32_t)(lv_obj_get_height(obj) / 2), 0);
+    lv_obj_set_style_translate_y(obj, 14, 0);
     lv_anim_t anim;
     lv_anim_init(&anim);
     lv_anim_set_var(&anim, obj);
     lv_anim_set_values(&anim, 0, 255);
-    lv_anim_set_duration(&anim, 200);
+    lv_anim_set_duration(&anim, 180);
     lv_anim_set_path_cb(&anim, lv_anim_path_ease_out);
+    lv_anim_set_exec_cb(&anim, intro_anim_cb);
+    lv_anim_start(&anim);
+}
+
+void start_close_animation(lv_obj_t *obj)
+{
+    if (obj == nullptr) return;
+    lv_anim_delete(obj, intro_anim_cb);
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, obj);
+    lv_anim_set_values(&anim, 255, 0);
+    lv_anim_set_duration(&anim, 140);
+    lv_anim_set_path_cb(&anim, lv_anim_path_ease_in);
     lv_anim_set_exec_cb(&anim, intro_anim_cb);
     lv_anim_start(&anim);
 }
@@ -222,6 +238,24 @@ bool read_byte(int fd, char &value)
     return got == 1;
 }
 
+bool write_all(int fd, const void *data, size_t size)
+{
+    if (fd < 0) return false;
+    const uint8_t *bytes = static_cast<const uint8_t *>(data);
+    size_t sent = 0;
+    while (sent < size)
+    {
+        ssize_t wrote;
+        do
+        {
+            wrote = send(fd, bytes + sent, size - sent, MSG_NOSIGNAL);
+        } while (wrote < 0 && errno == EINTR && g_running);
+        if (wrote <= 0) return false;
+        sent += (size_t)wrote;
+    }
+    return true;
+}
+
 } /* namespace */
 
 extern "C" void ldesk_app_request_close(void)
@@ -231,6 +265,31 @@ extern "C" void ldesk_app_request_close(void)
 
 extern "C" void ldesk_app_request_home(void)
 {
+    if (!g_closing) g_home_requested = 1;
+}
+
+extern "C" void ldesk_app_open_file(const char *app_id, const char *path)
+{
+    if (app_id == nullptr || path == nullptr || g_exit_fd < 0) return;
+    const size_t app_len = strlen(app_id);
+    const size_t path_len = strlen(path);
+    if (app_len == 0 || app_len > 255 || path_len > 4096) return;
+
+    uint8_t header[5] = {
+        'L',
+        (uint8_t)(app_len & 0xff),
+        (uint8_t)((app_len >> 8) & 0xff),
+        (uint8_t)(path_len & 0xff),
+        (uint8_t)((path_len >> 8) & 0xff),
+    };
+    if (!write_all(g_exit_fd, header, sizeof(header)) ||
+        !write_all(g_exit_fd, app_id, app_len) ||
+        !write_all(g_exit_fd, path, path_len))
+    {
+        return;
+    }
+    /* Let the current app hand the display back; the Shell will start the
+       target app with LDESK_APP_FILE after the R handoff. */
     if (!g_closing) g_home_requested = 1;
 }
 
@@ -415,8 +474,14 @@ int main()
         {
             g_closing = true;
             g_close_requested = 2;
+            g_close_anim_start = lv_tick_get();
+            start_close_animation(g_parent);
         }
-        if (g_close_requested == 2) break;
+        if (g_close_requested == 2 &&
+            lv_tick_elaps(g_close_anim_start) >= 150)
+        {
+            break;
+        }
 
         /* Host-only lifecycle check: let a scripted app-host go home after a
            short active period, then resume on the next G command. */
@@ -471,10 +536,12 @@ int main()
         }
         /* app-host owns the evdev fds; the Shell's poll loop is not running
            here. Without this call touch events are never moved from evdev into
-           the LVGL indev queue. */
+           the LVGL indev queue. A 0 ms wait means a timer is already due, so
+           do not add a fixed sleep after a slow frame. */
         if (!sim_mode)
         {
-            router.poll(wait_ms > 0 ? (int)wait_ms : 5);
+            const int timeout_ms = wait_ms > 1000 ? 1000 : (int)wait_ms;
+            router.poll(timeout_ms);
         }
         else if (wait_ms > 0)
         {

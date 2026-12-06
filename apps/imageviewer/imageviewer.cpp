@@ -5,8 +5,10 @@
 #include <ldesk/app.h>
 #include <ldesk/app_ui.h>
 #include <ldesk/async_task.h>
+#include <ldesk/file_picker.h>
 #include <ldesk/image.h>
 #include <ldesk/layout.h>
+#include <ldesk/settings.h>
 #include <ldesk/swipe_gesture.h>
 #include <ldesk/theme.h>
 
@@ -56,7 +58,7 @@ struct State
 {
     Metrics m;
     std::string home;
-    std::string cwd;
+    std::string picker_dir;
     std::vector<Item> items;
     int generation = 0;
     bool viewer = false;
@@ -73,7 +75,6 @@ struct State
     lv_obj_t *viewer_title = nullptr;
     lv_obj_t *viewer_meta = nullptr;
     lv_obj_t *viewer_zoom_label = nullptr;
-    bool pending_open = false;
 };
 
 State g;
@@ -197,32 +198,92 @@ void symbol_button(lv_obj_t *btn, const char *symbol, uint32_t color)
     lv_obj_center(text);
 }
 
-void scan_images()
+void rebuild();
+void open_index(int index);
+
+void save_items()
+{
+    std::string text;
+    for (const Item &item : g.items)
+    {
+        if (!text.empty()) text += '\n';
+        text += item.path;
+    }
+    ldesk_app_settings_set("imageviewer.files", text.c_str());
+}
+
+void load_items()
 {
     g.items.clear();
-    DIR *dir = opendir(g.cwd.c_str());
-    if (dir == nullptr)
+    const std::string text = ldesk_settings_get("imageviewer.files", "");
+    size_t start = 0;
+    while (start < text.size() && g.items.size() < 240)
+    {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) end = text.size();
+        std::string path = text.substr(start, end - start);
+        start = end + 1;
+        if (path.empty()) continue;
+        struct stat st = {};
+        if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        if (!has_image_ext(path)) continue;
+        bool duplicate = false;
+        for (const Item &item : g.items)
+        {
+            if (item.path == path)
+            {
+                duplicate = true;
+                break;
+            }
+        }
+        if (!duplicate) g.items.push_back({base_name(path), path});
+    }
+}
+
+void add_item(const std::string &path, bool open)
+{
+    struct stat st = {};
+    if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) ||
+        !has_image_ext(path))
     {
         return;
     }
-    struct dirent *entry = nullptr;
-    while ((entry = readdir(dir)) != nullptr)
+    int index = -1;
+    for (size_t i = 0; i < g.items.size(); i++)
     {
-        const std::string name(entry->d_name);
-        if (name.empty() || name[0] == '.') continue;
-        const std::string path = join_path(g.cwd, name);
-        struct stat st = {};
-        if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
-        if (!has_image_ext(name)) continue;
-        g.items.push_back({name, path});
-        if (g.items.size() >= 240) break;
+        if (g.items[i].path == path)
+        {
+            index = (int)i;
+            break;
+        }
     }
-    closedir(dir);
+    if (index < 0)
+    {
+        g.items.push_back({base_name(path), path});
+        index = (int)g.items.size() - 1;
+        save_items();
+    }
+    if (open)
+    {
+        open_index(index);
+        rebuild();
+    }
+}
 
-    std::sort(g.items.begin(), g.items.end(),
-              [](const Item &a, const Item &b) {
-                  return strcasecmp(a.name.c_str(), b.name.c_str()) < 0;
-              });
+void open_picker()
+{
+    std::string dir = g.picker_dir;
+    struct stat st = {};
+    if (dir.empty() || stat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
+    {
+        dir = g.home;
+    }
+    ldesk::FilePicker::open(dir, ldesk::FilePickerKind::Images,
+        [](const std::string &path) {
+            g.picker_dir = parent_path(path);
+            ldesk_app_settings_set("imageviewer.dir", g.picker_dir.c_str());
+            add_item(path, true);
+        });
 }
 
 void apply_zoom();
@@ -294,7 +355,6 @@ void open_index(int index)
     g.viewer = true;
     g.index = index;
     g.zoom = 1;
-    g.pending_open = false;
 }
 
 void rebuild();
@@ -304,14 +364,6 @@ void go_back()
     if (g.viewer)
     {
         close_viewer();
-        rebuild();
-        return;
-    }
-    if (g.cwd != g.home && g.cwd != "/")
-    {
-        g.cwd = parent_path(g.cwd);
-        g.generation++;
-        scan_images();
         rebuild();
         return;
     }
@@ -366,7 +418,9 @@ void build_header(lv_obj_t *root)
     }
     else
     {
-        subtitle = g.cwd;
+        char count[64];
+        snprintf(count, sizeof(count), T("imageviewer.count"), (int)g.items.size());
+        subtitle = count;
     }
     lv_obj_t *title_label = label(title_col, title.c_str(), font_at(m.compact ? 22 : 20),
                                   c_text());
@@ -387,11 +441,14 @@ void build_header(lv_obj_t *root)
 
     if (!g.viewer)
     {
+        lv_obj_t *add = circle_button(actions, m.button);
+        symbol_button(add, LV_SYMBOL_PLUS, c_text());
+        lv_obj_add_event_cb(add, [](lv_event_t *) { open_picker(); },
+                            LV_EVENT_CLICKED, nullptr);
         lv_obj_t *refresh = circle_button(actions, m.button);
         symbol_button(refresh, LV_SYMBOL_REFRESH, c_text());
         lv_obj_add_event_cb(refresh, [](lv_event_t *) {
-            g.generation++;
-            scan_images();
+            load_items();
             rebuild();
         }, LV_EVENT_CLICKED, nullptr);
     }
@@ -427,6 +484,15 @@ void build_grid(lv_obj_t *root)
                               LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         label(empty, T("imageviewer.empty"), font_at(20), c_dim());
         label(empty, T("imageviewer.emptyHint"), font_at(14), c_dim());
+        lv_obj_t *add = lv_button_create(empty);
+        lv_obj_set_size(add, 160, 42);
+        lv_obj_set_style_radius(add, 8, 0);
+        lv_obj_set_style_bg_color(add, lv_color_hex(c_accent()), 0);
+        lv_obj_set_style_bg_opa(add, LV_OPA_COVER, 0);
+        lv_obj_t *txt = label(add, T("picker.addImage"), font_at(16), 0xffffff);
+        lv_obj_center(txt);
+        lv_obj_add_event_cb(add, [](lv_event_t *) { open_picker(); },
+                            LV_EVENT_CLICKED, nullptr);
         return;
     }
 
@@ -614,24 +680,6 @@ void rebuild()
     else
     {
         build_grid(g.root);
-        if (g.pending_open && !g.items.empty())
-        {
-            const char *initial = getenv("LDESK_APP_FILE");
-            g.pending_open = false;
-            if (initial != nullptr)
-            {
-                const std::string name = base_name(initial);
-                for (size_t i = 0; i < g.items.size(); i++)
-                {
-                    if (g.items[i].name == name)
-                    {
-                        open_index((int)i);
-                        rebuild();
-                        return;
-                    }
-                }
-            }
-        }
     }
 
     ldesk::SwipeGesture::Config cfg;
@@ -683,25 +731,26 @@ extern "C" int ldesk_app_main(lv_obj_t *parent)
     init_metrics(w, h);
 
     g.home = home_dir();
-    g.cwd = g.home + "/Pictures";
-    struct stat st = {};
-    if (stat(g.cwd.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
+    g.picker_dir = ldesk_settings_get("imageviewer.dir", "");
+    if (g.picker_dir.empty())
     {
-        g.cwd = g.home;
+        g.picker_dir = g.home + "/Pictures";
     }
+    g.generation++;
+    load_items();
     const char *initial = getenv("LDESK_APP_FILE");
     if (initial != nullptr && initial[0] != '\0')
     {
-        const std::string file(initial);
-        if (has_image_ext(file))
+        add_item(initial, false);
+        for (size_t i = 0; i < g.items.size(); i++)
         {
-            g.cwd = parent_path(file);
-            g.pending_open = true;
+            if (g.items[i].path == initial)
+            {
+                open_index((int)i);
+                break;
+            }
         }
     }
-
-    g.generation++;
-    scan_images();
 
     g.root = lv_obj_create(parent);
     lv_obj_set_size(g.root, lv_pct(100), lv_pct(100));
