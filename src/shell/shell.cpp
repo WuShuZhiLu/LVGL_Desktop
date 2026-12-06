@@ -735,9 +735,11 @@ lv_obj_t *shell_init(lv_obj_t *screen, AppManager *mgr, float scale,
     lv_obj_set_style_pad_all(g_shell.dock, (int)(8 * scale), 0);
     lv_obj_set_style_pad_gap(g_shell.dock, (int)(Theme::gap * scale), 0);
     lv_obj_set_style_radius(g_shell.dock, th->radius * 2, 0);
-    lv_obj_set_style_border_width(g_shell.dock, 0, 0);
+    lv_obj_set_style_border_width(g_shell.dock, 1, 0);
+    lv_obj_set_style_border_color(g_shell.dock, lv_color_hex(th->border), 0);
+    lv_obj_set_style_border_opa(g_shell.dock, th->dark ? 80 : 120, 0);
     lv_obj_set_style_bg_color(g_shell.dock, lv_color_hex(th->surface), 0);
-    lv_obj_set_style_bg_opa(g_shell.dock, th->dark ? 100 : 210, 0);
+    lv_obj_set_style_bg_opa(g_shell.dock, th->dark ? 100 : 90, 0);
     lv_obj_set_flex_flow(g_shell.dock, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(g_shell.dock, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);

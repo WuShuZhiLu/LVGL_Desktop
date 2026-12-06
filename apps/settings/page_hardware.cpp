@@ -317,12 +317,12 @@ void storage_card(lv_obj_t *parent, const ldesk_storage_t *s)
     lv_obj_t *name = label(root, s->name[0] ? s->name : s->dev, font_tiny(), col_text());
     lv_obj_set_flex_grow(name, 1);
     lv_obj_set_width(name, 1);
+    lv_obj_set_height(name, font_tiny()->line_height);
     lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
     label(root, usage_text(*s).c_str(), font_mono_small(), col_dim());
 
-    const std::string mount = s->mount[0] ? s->mount : T("settings.hardware.unmounted");
     lv_obj_t *sub = label(storage,
-        F("%s · %s · %s", s->dev, mount.c_str(), s->fs[0] ? s->fs : "—").c_str(),
+        F("%s · %s", s->dev, s->fs[0] ? s->fs : "—").c_str(),
         font_mono_small(), col_dim());
     lv_obj_set_width(sub, lv_pct(100));
     lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
@@ -704,12 +704,10 @@ void render_hardware_detail()
                 lv_obj_t *name = label(info, s.name[0] ? s.name : s.dev,
                                        font_small(), col_text());
                 lv_obj_set_width(name, lv_pct(100));
+                lv_obj_set_height(name, font_small()->line_height);
                 lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
-                const std::string mount = s.mount[0] ? s.mount
-                                                     : T("settings.hardware.unmounted");
                 lv_obj_t *path = label(info,
-                    F("%s · %s · %s", s.dev, mount.c_str(),
-                      s.fs[0] ? s.fs : "—").c_str(),
+                    F("%s · %s", s.dev, s.fs[0] ? s.fs : "—").c_str(),
                     font_mono_small(), col_dim());
                 lv_obj_set_width(path, lv_pct(100));
                 lv_label_set_long_mode(path, LV_LABEL_LONG_DOT);

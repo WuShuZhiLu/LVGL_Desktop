@@ -518,13 +518,6 @@ void read_npu(ldesk_sysinfo_t &out)
     }
 }
 
-bool has_partition_flag(const std::string &base)
-{
-    FILE *f = fopen((base + "/partition").c_str(), "r");
-    if (f == nullptr) return false;
-    fclose(f);
-    return true;
-}
 
 std::string read_trimmed(const std::string &path)
 {
@@ -573,7 +566,7 @@ void read_storage(ldesk_sysinfo_t &out)
                 break;
             }
         }
-        if (mount == nullptr && !has_partition_flag(base))
+        if (mount == nullptr)
         {
             continue;
         }
@@ -587,6 +580,10 @@ void read_storage(ldesk_sysinfo_t &out)
         std::string model = read_trimmed(parent_base + "/device/model");
         if (model.empty()) model = read_trimmed(parent_base + "/device/name");
         if (model.empty()) model = name;
+        if (mount != nullptr)
+        {
+            model += " (" + mount->mount + ")";
+        }
 
         long long removable = 0;
         read_int_file(parent_base + "/removable", removable);

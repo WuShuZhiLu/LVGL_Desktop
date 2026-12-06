@@ -236,6 +236,7 @@ lv_obj_t *g_table_scroll = nullptr;
 lv_obj_t *g_fab = nullptr;
 lv_obj_t *g_overlay = nullptr;
 lv_obj_t *g_menu_overlay = nullptr;
+int g_saved_scroll_y = -1;
 lv_obj_t *g_name_input = nullptr;
 lv_obj_t *g_name_error = nullptr;
 lv_obj_t *g_toast = nullptr;
@@ -1976,6 +1977,7 @@ void row_clicked(int index)
 void add_compact_row(const Entry &entry, int index)
 {
     lv_obj_t *row = lv_button_create(g_list_scroll);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
     lv_obj_remove_style_all(row);
     lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_width(row, lv_pct(100));
@@ -2026,6 +2028,7 @@ void add_compact_row(const Entry &entry, int index)
 void add_table_row(const Entry &entry, int index)
 {
     lv_obj_t *row = lv_button_create(g_table_scroll);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
     lv_obj_remove_style_all(row);
     lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_width(row, lv_pct(100));
@@ -2157,6 +2160,7 @@ void reset_ui_pointers()
     g_fab = nullptr;
     g_overlay = nullptr;
     g_menu_overlay = nullptr;
+    g_saved_scroll_y = -1;
     g_name_input = nullptr;
     g_name_error = nullptr;
     g.rows.clear();
@@ -2301,8 +2305,26 @@ void build_window_controls(lv_obj_t *parent, int size)
 
 /* --------------------------------------------------------------- overlays */
 
+void save_scroll()
+{
+    if (g_saved_scroll_y < 0 && g_list_scroll != nullptr)
+    {
+        g_saved_scroll_y = (int)lv_obj_get_scroll_y(g_list_scroll);
+    }
+}
+
+void restore_scroll()
+{
+    if (g_saved_scroll_y >= 0 && g_list_scroll != nullptr)
+    {
+        lv_obj_scroll_to_y(g_list_scroll, g_saved_scroll_y, LV_ANIM_OFF);
+        g_saved_scroll_y = -1;
+    }
+}
+
 lv_obj_t *overlay_root(bool dark)
 {
+    save_scroll();
     lv_obj_t *overlay = box(g_root);
     lv_obj_add_flag(overlay, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_set_pos(overlay, 0, 0);
@@ -2331,6 +2353,7 @@ void close_overlay()
         lv_obj_delete(g_overlay);
         g_overlay = nullptr;
     }
+    g_saved_scroll_y = -1;
     g_name_input = nullptr;
     g_name_error = nullptr;
     if (g.m.compact)
@@ -2345,6 +2368,7 @@ void close_overlay()
 
 void close_overlay_cb(lv_event_t *)
 {
+    restore_scroll();
     close_overlay();
 }
 
@@ -2932,8 +2956,10 @@ void open_menu(const std::vector<MenuItem> &items, bool above_preview, const cha
     {
         g_menu_overlay = overlay;
         lv_obj_set_style_bg_opa(overlay, 110, 0);
-        lv_obj_add_event_cb(overlay, [](lv_event_t *) { close_menu_overlay(); },
-                            LV_EVENT_CLICKED, nullptr);
+        lv_obj_add_event_cb(overlay, [](lv_event_t *) {
+            restore_scroll();
+            close_menu_overlay();
+        }, LV_EVENT_CLICKED, nullptr);
     }
     else
     {
@@ -3033,6 +3059,7 @@ void open_menu(const std::vector<MenuItem> &items, bool above_preview, const cha
                                        g.m.compact ? 54 : 50, g.m.ui);
         lv_obj_set_width(cancel, lv_pct(100));
         lv_obj_add_event_cb(cancel, [](lv_event_t *) {
+            restore_scroll();
             if (g_menu_overlay != nullptr) close_menu_overlay();
             else close_overlay();
         }, LV_EVENT_CLICKED, nullptr);
@@ -3250,7 +3277,7 @@ void open_name_sheet(NameMode mode)
     g_overlay = overlay;
     lv_obj_add_event_cb(overlay, close_overlay_cb, LV_EVENT_CLICKED, nullptr);
 
-    const bool with_keyboard = !g.m.has_keyboard;
+    const bool with_keyboard = g.m.compact || !g.m.has_keyboard;
     const int width = g.m.compact ? std::min(g.m.w - 28, 740) : 520;
     const int height = with_keyboard
         ? (g.m.compact ? std::min(g.m.h - 8, 470) : std::min(g.m.h - 16, 440))
@@ -3474,11 +3501,10 @@ void open_about_sheet()
     lv_obj_center(icon_close(close, c_text(), header_icon_px(g.m.compact ? 46 : 32)));
     lv_obj_add_event_cb(close, close_overlay_cb, LV_EVENT_CLICKED, nullptr);
 
-    label(sheet, T("filemgr.title"), g.m.title, c_text());
     lv_obj_t *row = box(sheet);
     lv_obj_set_width(row, lv_pct(100));
     flex_row(row, 8);
-    label(row, T("filemgr.version"), g.m.small, c_dim());
+    label(row, T("filemgr.title"), g.m.title, c_text());
     lv_obj_t *spacer = box(row);
     lv_obj_set_flex_grow(spacer, 1);
     label(row, F("v%s", LDESK_APP_VERSION).c_str(), g.m.mono, c_text());

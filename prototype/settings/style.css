@@ -1594,7 +1594,7 @@ svg { display: block; }
 }
 .screen[data-wallpaper-tone="light"] .desktop-app img { border-color: rgba(20, 24, 30, 0.12); }
 .screen[data-theme="light"] .dock {
-  background: rgba(255, 255, 255, 0.62);
+  background: rgba(255, 255, 255, 0.38);
   border-color: rgba(20, 24, 30, 0.1);
   box-shadow: 0 16px 38px rgba(31, 45, 66, 0.18);
 }

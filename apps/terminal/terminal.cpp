@@ -1322,7 +1322,7 @@ void build_content(lv_obj_t *parent, bool vertical)
     lv_obj_set_flex_grow(g_input, 1);
     lv_obj_set_width(g_input, 1);
     lv_textarea_set_one_line(g_input, true);
-    lv_obj_set_height(g_input, g_m.compact ? 44 : 30);
+    lv_obj_set_height(g_input, g_m.mono->line_height + 2);
     lv_textarea_set_placeholder_text(g_input, (std::string(" ") + T("terminal.placeholder")).c_str());
     lv_obj_set_style_bg_opa(g_input, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(g_input, 0, 0);

@@ -75,6 +75,18 @@ Format:
 
 ### Improved
 
+- Files: cancelling the more menu no longer jumps the list to the bottom;
+  row buttons no longer auto-scroll when focused, and the previous scroll
+  position is restored on cancel.
+- Files: the small layout always shows the on-screen keyboard for
+  create/rename, even if a hardware keyboard was misreported.
+- Files: the About sheet puts the app name and version on one row with the
+  version at the far right. The light-theme dock is more transparent.
+- Settings: storage lists only mounted filesystems and appends the mount point
+  to the name, so partitions of the same disk no longer look duplicated; long
+  mount points are ellipsized.
+- Terminal: the input field uses one line height, aligning the caret, command
+  text and `$` prompt; the placeholder is no longer covered by the caret.
 - Unify the desktop and every app on two layout classes only: `small`
   (diagonal < 6") and `default` (>= 6"). Mouse/keyboard presence now only
   controls the top-right hover `−`/`×`; it never selects a layout. Default
