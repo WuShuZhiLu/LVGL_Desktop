@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# @file    configure
+# @brief   ldesk 显式配置入口:后端与依赖都由开发者指定,不做自动猜测
+#
+# 示例:
+#   ./configure --backend=fbdev --toolchain=cmake/sdk-aarch64.cmake
+#   ./configure --backend=drm --toolchain=cmake/sdk-aarch64.cmake \
+#               --libdrm-deb=sdk/ubuntu22.04/packages/arm64/libdrm/libdrm-dev_2.4.114-1_arm64.deb
+#   ./configure --backend=drm --libdrm-root=/path/to/sysroot
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BUILD_DIR="$ROOT/build"
+BACKEND="drm"
+TOOLCHAIN=""
+SDK=""
+SYSROOT=""
+LIBDRM_ROOT=""
+LIBDRM_DEB=""
+BUILD_TYPE="Release"
+CMAKE_ARGS=()
+
+usage()
+{
+    cat <<'EOF'
+用法: ./configure [选项]
+
+  --backend=drm|fbdev       必须显式指定显示后端(默认 drm)
+  --toolchain=<file>        CMake 工具链文件
+  --sdk=<dir>               SDK 根目录;同时默认使用 cmake/sdk-aarch64.cmake
+  --sysroot=<dir>           板机 sysroot
+  --libdrm-root=<dir>       已含 xf86drm.h 与 libdrm.a 的目录(DRM 后端)
+  --libdrm-deb=<file>       libdrm-dev arm64 deb,配置阶段解包(DRM 后端)
+  --build-dir=<dir>         构建目录(默认 ./build)
+  --build-type=<type>       Debug|Release(默认 Release)
+  --cmake=<args>            透传额外 -D 参数,可重复
+  --build-only              只执行 cmake --build,不重新配置
+  -h, --help                显示帮助
+
+DRM 后端必须给出 --libdrm-root 或 --libdrm-deb 之一。
+EOF
+}
+
+for arg in "$@"
+do
+    case "$arg" in
+        --backend=*)    BACKEND="${arg#*=}" ;;
+        --toolchain=*)  TOOLCHAIN="${arg#*=}" ;;
+        --sdk=*)        SDK="${arg#*=}" ;;
+        --sysroot=*)    SYSROOT="${arg#*=}" ;;
+        --libdrm-root=*) LIBDRM_ROOT="${arg#*=}" ;;
+        --libdrm-deb=*)  LIBDRM_DEB="${arg#*=}" ;;
+        --build-dir=*)  BUILD_DIR="${arg#*=}" ;;
+        --build-type=*) BUILD_TYPE="${arg#*=}" ;;
+        --cmake=*)      CMAKE_ARGS+=("${arg#*=}") ;;
+        --build-only)   BUILD_ONLY=1 ;;
+        -h|--help)      usage; exit 0 ;;
+        *)              echo "unknown option: $arg" >&2; usage; exit 1 ;;
+    esac
+done
+
+if [[ "${BUILD_ONLY:-0}" != "1" ]]
+then
+    if [[ "$BACKEND" != "drm" && "$BACKEND" != "fbdev" ]]
+    then
+        echo "invalid --backend=$BACKEND" >&2
+        exit 1
+    fi
+
+    if [[ "$BACKEND" == "drm" && -z "$LIBDRM_ROOT" && -z "$LIBDRM_DEB" ]]
+    then
+        echo "DRM backend needs --libdrm-root=<dir> or --libdrm-deb=<file>" >&2
+        exit 1
+    fi
+
+    if [[ -n "$SDK" && -z "$TOOLCHAIN" ]]
+    then
+        TOOLCHAIN="$ROOT/cmake/sdk-aarch64.cmake"
+    fi
+fi
+
+CMAKE_CMD=(cmake -S "$ROOT" -B "$BUILD_DIR" -G Ninja
+           -DCMAKE_BUILD_TYPE="$BUILD_TYPE"
+           -DLDESK_DISPLAY_BACKEND="$BACKEND")
+
+[[ -n "$TOOLCHAIN" ]]   && CMAKE_CMD+=("-DCMAKE_TOOLCHAIN_FILE=$TOOLCHAIN")
+[[ -n "$SDK" ]]         && CMAKE_CMD+=("-DLDESK_SDK=$SDK")
+# try_compile 子进程不继承 cache 变量,用环境变量兜底工具链路径
+[[ -n "$SDK" ]]         && export LDESK_SDK="$SDK"
+[[ -n "$SYSROOT" ]]     && CMAKE_CMD+=("-DLDESK_SYSROOT=$SYSROOT")
+[[ -n "$LIBDRM_ROOT" ]] && CMAKE_CMD+=("-DLDESK_LIBDRM_ROOT=$LIBDRM_ROOT")
+[[ -n "$LIBDRM_DEB" ]]  && CMAKE_CMD+=("-DLDESK_LIBDRM_DEB=$LIBDRM_DEB")
+CMAKE_CMD+=("${CMAKE_ARGS[@]}")
+
+if [[ "${BUILD_ONLY:-0}" != "1" ]]
+then
+    echo "configure: ${CMAKE_CMD[*]}"
+    "${CMAKE_CMD[@]}"
+fi
+
+cmake --build "$BUILD_DIR" -j "$(nproc)"

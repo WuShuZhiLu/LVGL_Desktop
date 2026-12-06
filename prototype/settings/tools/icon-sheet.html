@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>ldesk settings icon sheet</title>
+<style>
+  html, body { margin: 0; background: #000; }
+  .grid { display: grid; grid-template-columns: repeat(10, 96px); width: 960px; }
+  .cell { width: 96px; height: 96px; color: #fff; }
+  svg { display: block; width: 96px; height: 96px; }
+</style>
+<script>
+  const ICONS = {
+    display: `<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>`,
+    theme: `<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor" stroke="none"/>`,
+    wallpaper: `<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.7" cy="9" r="1.6"/><path d="m21 15-4.6-4.6L6 20"/>`,
+    language: `<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>`,
+    hardware: `<rect x="6.5" y="6.5" width="11" height="11" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>`,
+    network: `<path d="M2 8.7a15.5 15.5 0 0 1 20 0M5.2 12a10.8 10.8 0 0 1 13.6 0M8.5 15.4a6 6 0 0 1 7 0"/><circle cx="12" cy="19" r="1.1" fill="currentColor" stroke="none"/>`,
+    about: `<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>`,
+    sun: `<circle cx="12" cy="12" r="3.6"/><path d="M12 2v2.2M12 19.8V22M2 12h2.2M19.8 12H22M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M19.1 4.9l-1.6 1.6M6.5 17.5l-1.6 1.6"/>`,
+    image: `<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-4-4L6 20"/>`,
+    check: `<path d="m5 12 4.2 4.2L19 6.5"/>`,
+    lock: `<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>`,
+    refresh: `<path d="M20 6v5h-5M4 18v-5h5"/><path d="M6.1 9A7 7 0 0 1 18.7 8M17.9 15A7 7 0 0 1 5.3 16"/>`,
+    eye: `<path d="M2.2 12S5.5 5.8 12 5.8 21.8 12 21.8 12 18.5 18.2 12 18.2 2.2 12 2.2 12Z"/><circle cx="12" cy="12" r="3"/>`,
+    eyeOff: `<path d="m3 3 18 18M10.6 6.1A10.8 10.8 0 0 1 12 6c6.5 0 9.8 6 9.8 6a18 18 0 0 1-2.4 3M6.7 6.8A18.6 18.6 0 0 0 2.2 12s3.3 6 9.8 6a10.3 10.3 0 0 0 4.5-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>`,
+    backspace: `<path d="M21 6H9l-6 6 6 6h12a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1Z"/><path d="m12 9 6 6M18 9l-6 6"/>`,
+    shift: `<path d="m12 3 7 7h-4v7H9v-7H5z"/>`,
+    wifi: `<path d="M2.5 8.5a14.5 14.5 0 0 1 19 0M5.7 11.8a10 10 0 0 1 12.6 0M8.9 15.1a5.7 5.7 0 0 1 6.2 0"/><circle cx="12" cy="19" r="1" fill="currentColor" stroke="none"/>`,
+    power: `<path d="M12 2v7M6.3 5.8a8 8 0 1 0 11.4 0"/>`,
+    plug: `<path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"/>`,
+    memory: `<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 7v10M11 7v10M15 7v10M19 7v10"/>`,
+    storage: `<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>`,
+    close: `<path d="m6 6 12 12M18 6 6 18"/>`,
+    chevronRight: `<path d="m9 5 7 7-7 7"/>`,
+    chevronLeft: `<path d="m15 5-7 7 7 7"/>`,
+    more: `<circle cx="5" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.2" fill="currentColor" stroke="none"/>`,
+    arrowRight: `<path d="M5 12h14M13 6l6 6-6 6"/>`,
+  };
+  document.addEventListener("DOMContentLoaded", () => {
+    const grid = document.getElementById("grid");
+    for (const [name, body] of Object.entries(ICONS)) {
+      const cell = document.createElement("div");
+      cell.className = "cell";
+      cell.dataset.icon = name;
+      cell.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+      grid.appendChild(cell);
+    }
+  });
+</script>
+<div class="grid" id="grid"></div>

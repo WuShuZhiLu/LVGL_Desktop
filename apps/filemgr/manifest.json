@@ -1,0 +1,15 @@
+{
+    "schema_version": 1,
+    "id": "filemgr",
+    "name": "Files",
+    "version": "0.2.0",
+    "runtime_abi": 1,
+    "entry": "libfilemgr.so",
+    "icon": "resources/icons",
+    "icon_color": "#ef6c00",
+    "dock": true,
+    "permissions": [],
+    "min_width": 320,
+    "min_height": 240,
+    "autostart": false
+}
