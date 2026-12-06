@@ -678,6 +678,223 @@ lv_obj_t *icon_chevron(lv_obj_t *parent, uint32_t color, int size, bool left)
     return icon;
 }
 
+lv_obj_t *icon_menu(lv_obj_t *parent, uint32_t color, int size)
+{
+    lv_obj_t *icon = box(parent);
+    lv_obj_set_size(icon, size, size);
+    const int inset = size / 5;
+    const int lw = std::max(2, size / 15);
+    for (int i = 0; i < 3; i++)
+    {
+        const int y = size * (3 + i * 2) / 10;
+        lv_point_precise_t line[] = {{inset, y}, {size - inset, y}};
+        line_points(icon, line, 2, color, lw);
+    }
+    return icon;
+}
+
+lv_obj_t *icon_info(lv_obj_t *parent, uint32_t color, int size)
+{
+    lv_obj_t *icon = box(parent);
+    lv_obj_set_size(icon, size, size);
+    const int lw = std::max(1, size / 16);
+    lv_obj_t *ring = box(icon);
+    lv_obj_set_size(ring, size, size);
+    lv_obj_set_style_bg_opa(ring, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(ring, lw + 1, 0);
+    lv_obj_set_style_border_color(ring, lv_color_hex(color), 0);
+    lv_obj_set_style_radius(ring, 999, 0);
+    const int dot = std::max(2, size / 8);
+    lv_obj_t *dot_obj = box(icon);
+    lv_obj_set_size(dot_obj, dot, dot);
+    lv_obj_set_pos(dot_obj, (size - dot) / 2, size * 28 / 100);
+    lv_obj_set_style_bg_color(dot_obj, lv_color_hex(color), 0);
+    lv_obj_set_style_bg_opa(dot_obj, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(dot_obj, 999, 0);
+    const int stem_w = std::max(2, size / 10);
+    const int stem_h = std::max(3, size * 30 / 100);
+    lv_obj_t *stem = box(icon);
+    lv_obj_set_size(stem, stem_w, stem_h);
+    lv_obj_set_pos(stem, (size - stem_w) / 2, size * 44 / 100);
+    lv_obj_set_style_bg_color(stem, lv_color_hex(color), 0);
+    lv_obj_set_style_bg_opa(stem, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(stem, 999, 0);
+    return icon;
+}
+
+lv_obj_t *icon_more(lv_obj_t *parent, uint32_t color, int size)
+{
+    lv_obj_t *icon = box(parent);
+    lv_obj_set_size(icon, size, size);
+    const int dot = std::max(3, size / 7);
+    const int gap = size / 3;
+    for (int i = -1; i <= 1; i++)
+    {
+        lv_obj_t *d = box(icon);
+        lv_obj_set_size(d, dot, dot);
+        lv_obj_set_pos(d, size / 2 + i * gap - dot / 2, (size - dot) / 2);
+        lv_obj_set_style_bg_color(d, lv_color_hex(color), 0);
+        lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(d, 999, 0);
+    }
+    return icon;
+}
+
+lv_obj_t *icon_close(lv_obj_t *parent, uint32_t color, int size)
+{
+    lv_obj_t *icon = box(parent);
+    lv_obj_set_size(icon, size, size);
+    const int inset = size * 27 / 100;
+    const int lw = std::max(2, size / 14);
+    lv_point_precise_t a[] = {{inset, inset}, {size - inset, size - inset}};
+    lv_point_precise_t b[] = {{size - inset, inset}, {inset, size - inset}};
+    line_points(icon, a, 2, color, lw);
+    line_points(icon, b, 2, color, lw);
+    return icon;
+}
+
+lv_obj_t *icon_plus(lv_obj_t *parent, uint32_t color, int size)
+{
+    lv_obj_t *icon = box(parent);
+    lv_obj_set_size(icon, size, size);
+    const int inset = size / 5;
+    const int c = size / 2;
+    const int lw = std::max(2, size / 14);
+    lv_point_precise_t h[] = {{inset, c}, {size - inset, c}};
+    lv_point_precise_t v[] = {{c, inset}, {c, size - inset}};
+    line_points(icon, h, 2, color, lw);
+    line_points(icon, v, 2, color, lw);
+    return icon;
+}
+
+lv_obj_t *icon_sort(lv_obj_t *parent, uint32_t color, int size)
+{
+    lv_obj_t *icon = box(parent);
+    lv_obj_set_size(icon, size, size);
+    const int x = size * 16 / 100;
+    const int lw = std::max(2, size / 15);
+    const int ys[3] = {size * 28 / 100, size * 50 / 100, size * 72 / 100};
+    const int lens[3] = {size * 55 / 100, size * 40 / 100, size * 25 / 100};
+    for (int i = 0; i < 3; i++)
+    {
+        lv_point_precise_t line[] = {{x, ys[i]}, {x + lens[i], ys[i]}};
+        line_points(icon, line, 2, color, lw);
+    }
+    const int ax = size * 76 / 100;
+    const int top = size * 60 / 100;
+    const int bottom = size * 84 / 100;
+    const int wing = size * 10 / 100;
+    lv_point_precise_t stem[] = {{ax, top}, {ax, bottom}};
+    lv_point_precise_t head[] = {{ax - wing, bottom - wing},
+                                 {ax, bottom}, {ax + wing, bottom - wing}};
+    line_points(icon, stem, 2, color, lw);
+    line_points(icon, head, 3, color, lw);
+    return icon;
+}
+
+lv_obj_t *icon_eye(lv_obj_t *parent, uint32_t color, int size)
+{
+    lv_obj_t *icon = box(parent);
+    lv_obj_set_size(icon, size, size);
+    const int lw = std::max(2, size / 15);
+    const int c = size / 2;
+    const int rx = size * 40 / 100;
+    const int ry = size * 24 / 100;
+    lv_point_precise_t pts[25];
+    for (int i = 0; i < 24; i++)
+    {
+        const float a = 6.2831853f * (float)i / 24.0f;
+        pts[i].x = c + (lv_value_precise_t)(std::cos(a) * rx);
+        pts[i].y = c + (lv_value_precise_t)(std::sin(a) * ry);
+    }
+    pts[24] = pts[0];
+    line_points(icon, pts, 25, color, lw);
+    const int pupil = std::max(4, size / 5);
+    lv_obj_t *ring = box(icon);
+    lv_obj_set_size(ring, pupil, pupil);
+    lv_obj_set_pos(ring, c - pupil / 2, c - pupil / 2);
+    lv_obj_set_style_bg_opa(ring, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(ring, lw, 0);
+    lv_obj_set_style_border_color(ring, lv_color_hex(color), 0);
+    lv_obj_set_style_radius(ring, 999, 0);
+    return icon;
+}
+
+lv_obj_t *icon_copy(lv_obj_t *parent, uint32_t color, int size)
+{
+    lv_obj_t *icon = box(parent);
+    lv_obj_set_size(icon, size, size);
+    const int lw = std::max(1, size / 15);
+    const int box_size = size * 46 / 100;
+    for (int i = 0; i < 2; i++)
+    {
+        lv_obj_t *part = box(icon);
+        lv_obj_set_size(part, box_size, box_size);
+        lv_obj_set_pos(part, size * (18 + i * 18) / 100,
+                       size * (18 + i * 18) / 100);
+        lv_obj_set_style_bg_opa(part, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(part, lw + 1, 0);
+        lv_obj_set_style_border_color(part, lv_color_hex(color), 0);
+        lv_obj_set_style_radius(part, 2, 0);
+    }
+    return icon;
+}
+
+lv_obj_t *icon_edit(lv_obj_t *parent, uint32_t color, int size)
+{
+    lv_obj_t *icon = box(parent);
+    lv_obj_set_size(icon, size, size);
+    const int lw = std::max(2, size / 15);
+    lv_point_precise_t body[] = {{size * 22 / 100, size * 78 / 100},
+                                 {size * 74 / 100, size * 26 / 100}};
+    lv_point_precise_t tip[] = {{size * 66 / 100, size * 20 / 100},
+                                {size * 78 / 100, size * 32 / 100}};
+    line_points(icon, body, 2, color, lw);
+    line_points(icon, tip, 2, color, lw);
+    return icon;
+}
+
+lv_obj_t *icon_trash(lv_obj_t *parent, uint32_t color, int size)
+{
+    lv_obj_t *icon = box(parent);
+    lv_obj_set_size(icon, size, size);
+    const int lw = std::max(2, size / 15);
+    lv_point_precise_t lid[] = {{size * 25 / 100, size * 28 / 100},
+                                {size * 75 / 100, size * 28 / 100}};
+    lv_point_precise_t left[] = {{size * 33 / 100, size * 31 / 100},
+                                 {size * 37 / 100, size * 78 / 100}};
+    lv_point_precise_t right[] = {{size * 67 / 100, size * 31 / 100},
+                                  {size * 63 / 100, size * 78 / 100}};
+    lv_point_precise_t base[] = {{size * 37 / 100, size * 78 / 100},
+                                 {size * 63 / 100, size * 78 / 100}};
+    lv_point_precise_t handle[] = {{size * 42 / 100, size * 28 / 100},
+                                   {size * 42 / 100, size * 21 / 100},
+                                   {size * 58 / 100, size * 21 / 100},
+                                   {size * 58 / 100, size * 28 / 100}};
+    line_points(icon, lid, 2, color, lw);
+    line_points(icon, left, 2, color, lw);
+    line_points(icon, right, 2, color, lw);
+    line_points(icon, base, 2, color, lw);
+    line_points(icon, handle, 4, color, lw);
+    return icon;
+}
+
+lv_obj_t *icon_folder_plus(lv_obj_t *parent, uint32_t color, int size)
+{
+    lv_obj_t *folder = icon_folder(parent, color, size);
+    lv_obj_t *plus = icon_plus(folder, color, size * 40 / 100);
+    lv_obj_set_pos(plus, size * 56 / 100, size * 56 / 100);
+    return folder;
+}
+
+lv_obj_t *icon_file_plus(lv_obj_t *parent, uint32_t color, int size)
+{
+    lv_obj_t *file = icon_file(parent, color, size, Kind::File);
+    lv_obj_t *plus = icon_plus(file, color, size * 40 / 100);
+    lv_obj_set_pos(plus, size * 56 / 100, size * 56 / 100);
+    return file;
+}
+
 lv_obj_t *icon_arrow_up(lv_obj_t *parent, uint32_t color, int size)
 {
     lv_obj_t *icon = box(parent);
@@ -805,7 +1022,7 @@ lv_obj_t *circle_button(lv_obj_t *parent, int size, bool accent)
 lv_obj_t *info_button(lv_obj_t *parent, int size)
 {
     lv_obj_t *btn = circle_button(parent, size, false);
-    lv_obj_center(label(btn, "i", g.m.compact ? g.m.ui : g.m.small, c_text()));
+    lv_obj_center(icon_info(btn, c_text(), size * 42 / 100));
     lv_obj_add_event_cb(btn, [](lv_event_t *) { open_about_sheet(); },
                         LV_EVENT_CLICKED, nullptr);
     return btn;
@@ -1648,7 +1865,7 @@ void build_compact_header()
     lv_obj_set_style_border_color(g_root_chip, lv_color_hex(c_accent()), 0);
     lv_obj_set_style_radius(g_root_chip, 999, 0);
     lv_obj_add_flag(g_root_chip, LV_OBJ_FLAG_HIDDEN);
-    g_path_meta = label(path_block, "", g.m.small, c_dim());
+    g_path_meta = label(path_block, "", g.m.compact ? &g_cjk16 : g.m.small, c_dim());
     lv_obj_set_width(g_path_meta, lv_pct(100));
     lv_label_set_long_mode(g_path_meta, LV_LABEL_LONG_DOT);
 
@@ -1658,25 +1875,13 @@ void build_compact_header()
     flex_row(g_head_right, 6);
 
     lv_obj_t *places = circle_button(g_head_right, g.m.button, false);
-    lv_obj_t *menu_icon = box(places);
-    for (int i = 0; i < 3; i++)
-    {
-        lv_obj_t *line_obj = box(menu_icon);
-        lv_obj_set_size(line_obj, g.m.button / 4, 2);
-        lv_obj_set_pos(line_obj, 0, i * 6);
-        lv_obj_set_style_bg_color(line_obj, lv_color_hex(c_text()), 0);
-        lv_obj_set_style_bg_opa(line_obj, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(line_obj, 1, 0);
-    }
-    lv_obj_set_size(menu_icon, g.m.button / 4, 14);
-    lv_obj_center(menu_icon);
+    lv_obj_center(icon_menu(places, c_text(), g.m.button * 42 / 100));
     lv_obj_add_event_cb(places, [](lv_event_t *) { open_places_drawer(); }, LV_EVENT_CLICKED, nullptr);
 
     info_button(g_head_right, g.m.button);
 
     lv_obj_t *more = circle_button(g_head_right, g.m.button, false);
-    lv_obj_t *dots = label(more, "⋯", g.m.ui, c_text());
-    lv_obj_center(dots);
+    lv_obj_center(icon_more(more, c_text(), g.m.button * 42 / 100));
     lv_obj_add_event_cb(more, [](lv_event_t *) { open_more_menu(); }, LV_EVENT_CLICKED, nullptr);
 
     if (g.m.has_mouse) build_window_controls(g_head_right, 28);
@@ -1743,13 +1948,13 @@ void build_desktop_header()
     }, LV_EVENT_CLICKED, nullptr);
 
     lv_obj_t *add = circle_button(g_head_right, g.m.button, false);
-    lv_obj_center(label(add, "+", g.m.ui, c_accent()));
+    lv_obj_center(icon_plus(add, c_accent(), g.m.button * 42 / 100));
     lv_obj_add_event_cb(add, [](lv_event_t *) { open_create_menu(); }, LV_EVENT_CLICKED, nullptr);
 
     info_button(g_head_right, g.m.button);
 
     lv_obj_t *more = circle_button(g_head_right, g.m.button, false);
-    lv_obj_center(label(more, "⋯", g.m.ui, c_text()));
+    lv_obj_center(icon_more(more, c_text(), g.m.button * 42 / 100));
     lv_obj_add_event_cb(more, [](lv_event_t *) { open_more_menu(); }, LV_EVENT_CLICKED, nullptr);
 
     if (g.m.has_mouse) build_window_controls(g_head_right, g.m.wide ? 40 : 28);
@@ -1799,7 +2004,7 @@ void build_compact_content()
     lv_obj_set_style_shadow_width(g_fab, 18, 0);
     lv_obj_set_style_shadow_opa(g_fab, 50, 0);
     lv_obj_set_style_shadow_color(g_fab, lv_color_hex(0x000000), 0);
-    lv_obj_center(label(g_fab, "+", g.m.ui, 0xffffff));
+    lv_obj_center(icon_plus(g_fab, 0xffffff, (g.m.button + 8) * 42 / 100));
     lv_obj_add_event_cb(g_fab, [](lv_event_t *) { open_create_menu(); }, LV_EVENT_CLICKED, nullptr);
 }
 
@@ -1912,7 +2117,19 @@ void build_places_into(lv_obj_t *parent, bool show_sub)
             lv_obj_set_style_radius(btn, 9, 0);
             lv_obj_set_style_bg_color(btn, lv_color_hex(c_accent()), 0);
             lv_obj_set_style_bg_opa(btn, selected ? 33 : LV_OPA_TRANSP, 0);
-            lv_obj_set_style_bg_opa(btn, 40, LV_STATE_HOVERED);
+            if (g.m.has_mouse)
+                lv_obj_set_style_bg_opa(btn, 40, LV_STATE_HOVERED);
+            if (selected)
+            {
+                lv_obj_t *mark = box(btn);
+                lv_obj_add_flag(mark, LV_OBJ_FLAG_FLOATING);
+                lv_obj_add_flag(mark, LV_OBJ_FLAG_IGNORE_LAYOUT);
+                lv_obj_set_size(mark, 3, std::max(10, g.m.place_h * 64 / 100));
+                lv_obj_set_pos(mark, -10, g.m.place_h * 18 / 100);
+                lv_obj_set_style_bg_color(mark, lv_color_hex(c_accent()), 0);
+                lv_obj_set_style_bg_opa(mark, LV_OPA_COVER, 0);
+                lv_obj_set_style_radius(mark, 3, 0);
+            }
             flex_row(btn, 10);
             place_icon(btn, place.kind, selected ? c_accent() : c_dim(),
                        g.m.compact ? 28 : (g.m.wide ? 28 : 19));
@@ -1930,7 +2147,8 @@ void build_places_into(lv_obj_t *parent, bool show_sub)
                     else if (g.home != "/" && place.path.rfind(g.home + "/", 0) == 0)
                         sub = "~" + place.path.substr(g.home.size());
                 }
-                lv_obj_t *sub_label = label(copy, sub.c_str(), g.m.small, c_dim());
+                lv_obj_t *sub_label = label(copy, sub.c_str(),
+                                            g.m.compact ? &g_cjk16 : g.m.small, c_dim());
                 lv_obj_set_width(sub_label, lv_pct(100));
                 lv_label_set_long_mode(sub_label, LV_LABEL_LONG_DOT);
             }
@@ -1963,12 +2181,33 @@ void refresh_sidebar()
 
 /* --------------------------------------------------------------- rows */
 
+void add_row_selection_bar(lv_obj_t *row, int row_h)
+{
+    lv_obj_t *bar = box(row);
+    lv_obj_add_flag(bar, LV_OBJ_FLAG_FLOATING);
+    lv_obj_add_flag(bar, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    lv_obj_add_flag(bar, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_size(bar, 3, std::max(10, row_h * 76 / 100));
+    lv_obj_set_pos(bar, 0, row_h * 12 / 100);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(c_accent()), 0);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(bar, 3, 0);
+    lv_obj_set_user_data(row, bar);
+}
+
 void update_row_styles()
 {
     for (size_t i = 0; i < g.rows.size(); i++)
     {
         lv_obj_t *row = g.rows[i];
-        lv_obj_set_style_bg_opa(row, (int)i == g.selected ? 26 : LV_OPA_TRANSP, 0);
+        const bool selected = (int)i == g.selected;
+        lv_obj_set_style_bg_opa(row, selected ? 26 : LV_OPA_TRANSP, 0);
+        auto *bar = static_cast<lv_obj_t *>(lv_obj_get_user_data(row));
+        if (bar != nullptr)
+        {
+            if (selected) lv_obj_clear_flag(bar, LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_add_flag(bar, LV_OBJ_FLAG_HIDDEN);
+        }
     }
 }
 
@@ -2013,6 +2252,7 @@ void add_compact_row(const Entry &entry, int index)
     lv_obj_set_style_bg_opa(row, (int)g.rows.size() == g.selected ? 26 : LV_OPA_TRANSP, 0);
     if (g.m.has_mouse)
         lv_obj_set_style_bg_opa(row, 30, LV_STATE_HOVERED);
+    add_row_selection_bar(row, g.m.row_h);
     lv_obj_set_style_border_width(row, 1, 0);
     lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_color(row, lv_color_hex(c_border()), 0);
@@ -2061,6 +2301,7 @@ void add_table_row(const Entry &entry, int index)
     lv_obj_set_style_bg_opa(row, (int)g.rows.size() == g.selected ? 26 : LV_OPA_TRANSP, 0);
     if (g.m.has_mouse)
         lv_obj_set_style_bg_opa(row, 30, LV_STATE_HOVERED);
+    add_row_selection_bar(row, g.m.row_h);
     lv_obj_set_style_border_width(row, 1, 0);
     lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_color(row, lv_color_hex(c_border()), 0);
@@ -2305,7 +2546,7 @@ void build_window_controls(lv_obj_t *parent, int size)
         lv_obj_set_style_border_color(btn, lv_color_hex(c_border()), 0);
         if (close)
         {
-            lv_obj_center(symbol_label(btn, LV_SYMBOL_CLOSE, c_text()));
+            lv_obj_center(icon_close(btn, c_text(), size * 42 / 100));
         }
         else
         {
@@ -2626,7 +2867,7 @@ void open_preview(const std::string &name)
         lv_obj_set_width(title, 1);
         lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
         lv_obj_t *more = circle_button(head, g.m.button, false);
-        lv_obj_center(label(more, "⋯", g.m.ui, c_text()));
+        lv_obj_center(icon_more(more, c_text(), g.m.button * 42 / 100));
         lv_obj_add_event_cb(more, [](lv_event_t *) { open_preview_menu(); }, LV_EVENT_CLICKED, nullptr);
 
         lv_obj_t *body = lv_obj_create(page);
@@ -2711,10 +2952,10 @@ void open_preview(const std::string &name)
     lv_obj_add_event_cb(open, [](lv_event_t *) { toast(T("filemgr.openHint")); },
                         LV_EVENT_CLICKED, nullptr);
     lv_obj_t *more = circle_button(head, g.m.wide ? 48 : 34, false);
-    lv_obj_center(label(more, "⋯", g.m.ui, c_text()));
+    lv_obj_center(icon_more(more, c_text(), (g.m.wide ? 48 : 34) * 42 / 100));
     lv_obj_add_event_cb(more, [](lv_event_t *) { open_preview_menu(); }, LV_EVENT_CLICKED, nullptr);
     lv_obj_t *close = circle_button(head, g.m.wide ? 48 : 34, false);
-    lv_obj_center(symbol_label(close, LV_SYMBOL_CLOSE, c_text()));
+    lv_obj_center(icon_close(close, c_text(), (g.m.wide ? 48 : 34) * 42 / 100));
     lv_obj_add_event_cb(close, close_overlay_cb, LV_EVENT_CLICKED, nullptr);
 
     lv_obj_t *body = lv_obj_create(dialog);
@@ -2811,7 +3052,7 @@ void open_places_drawer()
     lv_obj_t *spacer = box(head);
     lv_obj_set_flex_grow(spacer, 1);
     lv_obj_t *close = circle_button(head, 58, false);
-    lv_obj_center(symbol_label(close, LV_SYMBOL_CLOSE, c_text()));
+    lv_obj_center(icon_close(close, c_text(), header_icon_px(58)));
     lv_obj_add_event_cb(close, close_overlay_cb, LV_EVENT_CLICKED, nullptr);
 
     g_nav_scroll = box(drawer);
@@ -3008,17 +3249,37 @@ void open_menu(const std::vector<MenuItem> &items, bool above_preview, const cha
             lv_obj_set_style_bg_color(row, lv_color_hex(c_surface2()), 0);
             lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_HOVERED);
             flex_row(row, 14);
-            if (item.action == MenuAction::Refresh)
+            const uint32_t icon_color = item.danger ? c_danger() : c_dim();
+            const int icon_size = g.m.compact ? 28 : 22;
+            switch (item.action)
             {
-                icon_refresh(row, item.danger ? c_danger() : c_dim(), g.m.compact ? 28 : 22);
-            }
-            else if (item.symbol != nullptr)
-            {
-                label(row, item.symbol, g.m.symbol, item.danger ? c_danger() : c_dim());
-            }
-            else
-            {
-                place_icon(row, item.icon, item.danger ? c_danger() : c_dim(), g.m.compact ? 28 : 22);
+                case MenuAction::Refresh:
+                    icon_refresh(row, icon_color, icon_size);
+                    break;
+                case MenuAction::Sort:
+                    icon_sort(row, icon_color, icon_size);
+                    break;
+                case MenuAction::ToggleHidden:
+                    icon_eye(row, icon_color, icon_size);
+                    break;
+                case MenuAction::CopyPath:
+                    icon_copy(row, icon_color, icon_size);
+                    break;
+                case MenuAction::Rename:
+                    icon_edit(row, icon_color, icon_size);
+                    break;
+                case MenuAction::Delete:
+                    icon_trash(row, icon_color, icon_size);
+                    break;
+                case MenuAction::CreateFolder:
+                    icon_folder_plus(row, icon_color, icon_size);
+                    break;
+                case MenuAction::CreateFile:
+                    icon_file_plus(row, icon_color, icon_size);
+                    break;
+                default:
+                    place_icon(row, item.icon, icon_color, icon_size);
+                    break;
             }
             lv_obj_t *text = label(row, T(item.label), g.m.ui,
                                    item.danger ? c_danger() : c_text());
@@ -3266,7 +3527,7 @@ void open_name_sheet(NameMode mode)
     lv_obj_t *title_label = label(head, title, g.m.ui, c_text());
     lv_obj_set_flex_grow(title_label, 1);
     lv_obj_t *close = circle_button(head, g.m.compact ? 46 : 32, false);
-    lv_obj_center(symbol_label(close, LV_SYMBOL_CLOSE, c_text()));
+    lv_obj_center(icon_close(close, c_text(), header_icon_px(g.m.compact ? 46 : 32)));
     lv_obj_add_event_cb(close, close_overlay_cb, LV_EVENT_CLICKED, nullptr);
 
     g_name_input = lv_textarea_create(sheet);
@@ -3369,7 +3630,7 @@ void open_root_confirm()
     lv_obj_t *title = label(head, T("filemgr.rootConfirmTitle"), g.m.ui, c_text());
     lv_obj_set_flex_grow(title, 1);
     lv_obj_t *close = circle_button(head, g.m.compact ? 46 : 32, false);
-    lv_obj_center(symbol_label(close, LV_SYMBOL_CLOSE, c_text()));
+    lv_obj_center(icon_close(close, c_text(), header_icon_px(g.m.compact ? 46 : 32)));
     lv_obj_add_event_cb(close, close_overlay_cb, LV_EVENT_CLICKED, nullptr);
 
     lv_obj_t *body = label(sheet, T("filemgr.rootConfirmBody"), g.m.small, c_dim());
@@ -3415,7 +3676,7 @@ void open_delete_confirm(const std::string &name)
     lv_obj_t *title = label(head, T("filemgr.deleteTitle"), g.m.ui, c_text());
     lv_obj_set_flex_grow(title, 1);
     lv_obj_t *close = circle_button(head, g.m.compact ? 46 : 32, false);
-    lv_obj_center(symbol_label(close, LV_SYMBOL_CLOSE, c_text()));
+    lv_obj_center(icon_close(close, c_text(), header_icon_px(g.m.compact ? 46 : 32)));
     lv_obj_add_event_cb(close, close_overlay_cb, LV_EVENT_CLICKED, nullptr);
 
     lv_obj_t *body = label(sheet,
@@ -3472,7 +3733,7 @@ void open_about_sheet()
     lv_obj_t *title = label(head, T("filemgr.about"), g.m.ui, c_text());
     lv_obj_set_flex_grow(title, 1);
     lv_obj_t *close = circle_button(head, g.m.compact ? 46 : 32, false);
-    lv_obj_center(symbol_label(close, LV_SYMBOL_CLOSE, c_text()));
+    lv_obj_center(icon_close(close, c_text(), header_icon_px(g.m.compact ? 46 : 32)));
     lv_obj_add_event_cb(close, close_overlay_cb, LV_EVENT_CLICKED, nullptr);
 
     label(sheet, T("filemgr.title"), g.m.title, c_text());
