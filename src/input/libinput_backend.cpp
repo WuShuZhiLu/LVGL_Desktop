@@ -301,6 +301,16 @@ int LibinputInputBackend::poll(InputEvent *events, int max, int timeout_ms)
         return 0;
     }
 
+    /* libinput_path_create_context does not watch udev, so hotplugged
+       keyboards/mice need a cheap directory rescan. Do it only while idle
+       and at most every 500 ms; it stays off the active-event path. */
+    const uint32_t now = input_now_ms();
+    if (ready == 0 && now - m_last_scan_ms >= 500)
+    {
+        m_last_scan_ms = now;
+        scan_auto_devices();
+    }
+
     /* Always drain after the wait, including a timeout/interrupt: this keeps
        libinput's dispatch cadence tight without a device-rescan stall on the
        input path. Devices are enumerated at startup. */

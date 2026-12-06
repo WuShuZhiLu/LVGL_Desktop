@@ -15,11 +15,14 @@
 #include <ldesk/ui/image_view.h>
 
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <deque>
 #include <map>
+
+#include <dirent.h>
 
 
 namespace ldesk
@@ -64,6 +67,9 @@ struct ShellCtx
     lv_obj_t *wallpaper = nullptr;
     lv_obj_t *clock = nullptr;
     lv_obj_t *date = nullptr;
+    lv_obj_t *net_status = nullptr;
+    lv_obj_t *batt_status = nullptr;
+    lv_obj_t *power_status = nullptr;
     lv_obj_t *big_clock_box = nullptr;
     lv_obj_t *big_clock = nullptr;
     lv_obj_t *big_date = nullptr;
@@ -386,6 +392,23 @@ void open_app(const std::string &id)
     dock_refresh();
 }
 
+void add_running_dot(lv_obj_t *btn, int width, int icon_size, bool below)
+{
+    const int dot = (int)(6 * g_shell.scale);
+    lv_obj_t *indicator = lv_obj_create(btn);
+    lv_obj_add_flag(indicator, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    lv_obj_clear_flag(indicator, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(indicator, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(indicator, dot, dot);
+    const int x = (width - icon_size) / 2 + (icon_size - dot) / 2;
+    const int y = below ? icon_size + 2 : icon_size - dot - (int)(3 * g_shell.scale);
+    lv_obj_set_pos(indicator, x, y);
+    lv_obj_set_style_radius(indicator, 999, 0);
+    lv_obj_set_style_border_width(indicator, 0, 0);
+    lv_obj_set_style_bg_color(indicator, lv_color_hex(ldesk_theme_current()->accent), 0);
+    lv_obj_set_style_bg_opa(indicator, LV_OPA_COVER, 0);
+}
+
 lv_obj_t *make_dock_button(lv_obj_t *parent, const AppInfo &app)
 {
     lv_obj_t *btn = make_app_icon(parent, app, false);
@@ -393,20 +416,9 @@ lv_obj_t *make_dock_button(lv_obj_t *parent, const AppInfo &app)
     {
         return btn;
     }
-
-    /* Small running indicator dot at the bottom of the icon. */
     const int tile = (int)(Theme::tile * g_shell.scale);
-    const int dot = (int)(6 * g_shell.scale);
-    lv_obj_t *indicator = lv_obj_create(btn);
-    lv_obj_add_flag(indicator, LV_OBJ_FLAG_IGNORE_LAYOUT);
-    lv_obj_clear_flag(indicator, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_clear_flag(indicator, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_size(indicator, dot, dot);
-    lv_obj_set_pos(indicator, (tile - dot) / 2, tile - dot - (int)(3 * g_shell.scale));
-    lv_obj_set_style_radius(indicator, 999, 0);
-    lv_obj_set_style_border_width(indicator, 0, 0);
-    lv_obj_set_style_bg_color(indicator, lv_color_hex(ldesk_theme_current()->accent), 0);
-    lv_obj_set_style_bg_opa(indicator, LV_OPA_COVER, 0);
+    lv_obj_add_flag(btn, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    add_running_dot(btn, tile, tile, true);
     return btn;
 }
 
@@ -421,9 +433,20 @@ void desktop_refresh()
     for (const AppInfo &info : g_shell.mgr->apps())
     {
         lv_obj_t *btn = make_app_icon(g_shell.icons, info, true, g_shell.desk);
+        const bool large = lv_display_get_horizontal_resolution(nullptr) >= 1000;
+        const int icon_size = g_shell.desk
+            ? (int)((large ? 68 : 54) * g_shell.scale)
+            : (int)(Theme::tile * g_shell.scale);
+        int width = g_shell.desk
+            ? (int)((large ? 120 : 110) * g_shell.scale)
+            : (int)(88 * g_shell.scale);
         if (!g_shell.desk)
         {
-            lv_obj_set_width(btn, (int)(88 * g_shell.scale));
+            lv_obj_set_width(btn, width);
+        }
+        if (info.running())
+        {
+            add_running_dot(btn, width, icon_size, false);
         }
 
         AppInfo *app = const_cast<AppInfo *>(&info);
@@ -479,8 +502,113 @@ void dock_refresh()
     }
 }
 
+std::string sys_text(const std::string &path)
+{
+    FILE *f = fopen(path.c_str(), "rb");
+    if (f == nullptr) return {};
+    char buf[128] = {};
+    const size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    std::string out(buf, n);
+    while (!out.empty() && (out.back() == '\n' || out.back() == '\r'))
+        out.pop_back();
+    return out;
+}
+
+int sys_int(const std::string &path, int fallback)
+{
+    const std::string text = sys_text(path);
+    if (text.empty()) return fallback;
+    return atoi(text.c_str());
+}
+
+void update_status()
+{
+    bool wifi = false;
+    bool wired = false;
+    if (DIR *dir = opendir("/sys/class/net"))
+    {
+        while (struct dirent *entry = readdir(dir))
+        {
+            const std::string name(entry->d_name);
+            if (name == "." || name == ".." || name == "lo") continue;
+            if (sys_text("/sys/class/net/" + name + "/operstate") != "up") continue;
+            if (name.compare(0, 2, "wl") == 0) wifi = true;
+            else if (name.compare(0, 2, "en") == 0 ||
+                     name.compare(0, 3, "eth") == 0) wired = true;
+        }
+        closedir(dir);
+    }
+    if (g_shell.net_status != nullptr)
+    {
+        if (wifi || wired)
+        {
+            lv_label_set_text(g_shell.net_status, wifi ? LV_SYMBOL_WIFI : "ETH");
+            lv_obj_clear_flag(g_shell.net_status, LV_OBJ_FLAG_HIDDEN);
+        }
+        else
+        {
+            lv_obj_add_flag(g_shell.net_status, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+
+    int capacity = -1;
+    bool charging = false;
+    bool ac = false;
+    if (DIR *dir = opendir("/sys/class/power_supply"))
+    {
+        while (struct dirent *entry = readdir(dir))
+        {
+            const std::string name(entry->d_name);
+            if (name == "." || name == "..") continue;
+            const std::string base = "/sys/class/power_supply/" + name;
+            const std::string type = sys_text(base + "/type");
+            if (type == "Battery")
+            {
+                const int value = sys_int(base + "/capacity", -1);
+                if (value >= 0) capacity = value;
+                if (sys_text(base + "/status") == "Charging") charging = true;
+            }
+            else if (type == "Mains" || type == "USB" || type == "USB_C")
+            {
+                if (sys_int(base + "/online", 0) != 0) ac = true;
+            }
+        }
+        closedir(dir);
+    }
+    if (g_shell.batt_status != nullptr)
+    {
+        if (capacity >= 0)
+        {
+            char pct[16];
+            snprintf(pct, sizeof(pct), "%d%%", capacity);
+            lv_label_set_text(g_shell.batt_status, pct);
+            lv_obj_clear_flag(g_shell.batt_status, LV_OBJ_FLAG_HIDDEN);
+        }
+        else
+        {
+            lv_obj_add_flag(g_shell.batt_status, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    if (g_shell.power_status != nullptr)
+    {
+        const bool external = ac || charging;
+        if (external)
+        {
+            lv_label_set_text(g_shell.power_status, "AC");
+            lv_obj_clear_flag(g_shell.power_status, LV_OBJ_FLAG_HIDDEN);
+        }
+        else
+        {
+            lv_obj_add_flag(g_shell.power_status, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+}
+
 void shell_timer_cb(lv_timer_t *)
 {
+    static int status_tick = 0;
+    if (status_tick++ % 5 == 0) update_status();
     time_t now = time(nullptr);
     struct tm tm_buf = {};
     localtime_r(&now, &tm_buf);
@@ -665,20 +793,42 @@ lv_obj_t *shell_init(lv_obj_t *screen, AppManager *mgr, float scale,
         lv_obj_add_flag(g_shell.date, LV_OBJ_FLAG_HIDDEN);
     }
 
-    /* 右上角电池指示 */
-    lv_obj_t *battery = lv_obj_create(g_shell.status);
-    lv_obj_set_size(battery, 28, 14);
-    lv_obj_set_style_radius(battery, 3, 0);
-    lv_obj_set_style_border_width(battery, 2, 0);
-    lv_obj_set_style_border_color(battery, text_color(), 0);
-    lv_obj_set_style_bg_color(battery, text_color(), 0);
-    lv_obj_set_style_pad_all(battery, 2, 0);
-    lv_obj_t *cap = lv_obj_create(battery);
-    lv_obj_set_size(cap, 4, 8);
-    lv_obj_set_pos(cap, 28, 3);
-    lv_obj_set_style_radius(cap, 1, 0);
-    lv_obj_set_style_border_width(cap, 0, 0);
-    lv_obj_set_style_bg_color(cap, text_color(), 0);
+    /* 右上角网络 / 电量 / 供电状态 */
+    lv_obj_t *status_right = lv_obj_create(g_shell.status);
+    lv_obj_remove_style_all(status_right);
+    lv_obj_set_size(status_right, 168, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(status_right, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(status_right, LV_FLEX_ALIGN_END,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(status_right, 8, 0);
+
+    g_shell.net_status = lv_label_create(status_right);
+    lv_label_set_text(g_shell.net_status, LV_SYMBOL_WIFI);
+    lv_obj_set_width(g_shell.net_status, 40);
+lv_obj_set_height(g_shell.net_status, lv_font_get_line_height(ldesk_ui_font()));
+lv_label_set_long_mode(g_shell.net_status, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_align(g_shell.net_status, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_style_text_font(g_shell.net_status, ldesk_ui_font(), 0);
+    lv_obj_set_style_text_color(g_shell.net_status, text_color(), 0);
+
+    g_shell.batt_status = lv_label_create(status_right);
+    lv_label_set_text(g_shell.batt_status, "--%");
+    lv_obj_set_width(g_shell.batt_status, 60);
+lv_obj_set_height(g_shell.batt_status, lv_font_get_line_height(ldesk_ui_font()));
+lv_label_set_long_mode(g_shell.batt_status, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_align(g_shell.batt_status, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_style_text_font(g_shell.batt_status, ldesk_ui_font(), 0);
+    lv_obj_set_style_text_color(g_shell.batt_status, text_color(), 0);
+
+    g_shell.power_status = lv_label_create(status_right);
+    lv_label_set_text(g_shell.power_status, "AC");
+    lv_obj_set_width(g_shell.power_status, 32);
+lv_obj_set_height(g_shell.power_status, lv_font_get_line_height(ldesk_ui_font()));
+lv_label_set_long_mode(g_shell.power_status, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_align(g_shell.power_status, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_style_text_font(g_shell.power_status, ldesk_ui_font(), 0);
+    lv_obj_set_style_text_color(g_shell.power_status, text_color(), 0);
+    update_status();
 
     /* 中间桌面:图标层 + 应用容器层 */
     g_shell.content = lv_obj_create(screen);

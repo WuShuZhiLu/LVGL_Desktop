@@ -300,25 +300,41 @@ bool InputRouter::read_pointer(lv_indev_data_t *data)
         return false;
     }
 
-    const InputEvent event = m_pointer_queue.front();
-    m_pointer_queue.pop_front();
-
-    switch (event.kind)
+    /* Coalesce every queued motion into the latest position. Consume at most
+       one non-motion event per LVGL read so taps/clicks are not lost. Draining
+       one motion per frame made a 125 Hz mouse trail the cursor by seconds. */
+    bool consumed_non_motion = false;
+    while (!m_pointer_queue.empty())
     {
-    case InputKind::Touch:
-        m_last_x = event.x;
-        m_last_y = event.y;
-        m_pointer_state = event.pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-        break;
-    case InputKind::PointerMotion:
-        m_last_x = event.x;
-        m_last_y = event.y;
-        break;
-    case InputKind::PointerButton:
-        m_pointer_state = event.pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-        break;
-    default:
-        break;
+        const InputEvent event = m_pointer_queue.front();
+        if (event.kind != InputKind::PointerMotion && consumed_non_motion)
+        {
+            break;
+        }
+        m_pointer_queue.pop_front();
+
+        switch (event.kind)
+        {
+        case InputKind::Touch:
+            m_last_x = event.x;
+            m_last_y = event.y;
+            m_pointer_state = event.pressed ? LV_INDEV_STATE_PRESSED
+                                             : LV_INDEV_STATE_RELEASED;
+            consumed_non_motion = true;
+            break;
+        case InputKind::PointerMotion:
+            m_last_x = event.x;
+            m_last_y = event.y;
+            break;
+        case InputKind::PointerButton:
+            m_pointer_state = event.pressed ? LV_INDEV_STATE_PRESSED
+                                             : LV_INDEV_STATE_RELEASED;
+            consumed_non_motion = true;
+            break;
+        default:
+            consumed_non_motion = true;
+            break;
+        }
     }
 
     data->point.x = m_last_x;
