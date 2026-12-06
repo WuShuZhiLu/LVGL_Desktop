@@ -257,6 +257,7 @@ void open_preview(const std::string &name);
 void build_window_controls(lv_obj_t *parent, int size);
 void rebuild_ui(bool keep_selected);
 void refresh_all();
+void update_row_styles();
 
 const ldesk_theme_t *th() { return ldesk_app_theme(); }
 uint32_t c_bg() { return th()->bg; }
@@ -1167,6 +1168,23 @@ bool is_favorite(const std::string &path)
 
 /* --------------------------------------------------------------- entries */
 
+int count_visible_children(const std::string &path)
+{
+    DIR *dir = opendir(path.c_str());
+    if (dir == nullptr) return 0;
+    int count = 0;
+    struct dirent *item = nullptr;
+    while ((item = readdir(dir)) != nullptr)
+    {
+        const char *name = item->d_name;
+        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
+        if (!g.show_hidden && name[0] == '.') continue;
+        count++;
+    }
+    closedir(dir);
+    return count;
+}
+
 void load_entries()
 {
     g.entries.clear();
@@ -1233,6 +1251,7 @@ int find_entry(const std::string &name)
 
 void rebuild_ui(bool keep_selected);
 void refresh_all();
+void update_row_styles();
 void close_overlay();
 void open_root_confirm();
 void open_preview_menu();
@@ -1765,6 +1784,13 @@ void build_compact_content()
     lv_obj_set_style_bg_opa(g_list, LV_OPA_COVER, LV_PART_SCROLLBAR);
     flex_col(g_list, 0);
     g_list_scroll = g_list;
+    lv_obj_add_event_cb(g_list, [](lv_event_t *) {
+        if (g.selected >= 0)
+        {
+            g.selected = -1;
+            update_row_styles();
+        }
+    }, LV_EVENT_SCROLL_BEGIN, nullptr);
 
     g_fab = circle_button(g_root, g.m.button + 8, true);
     lv_obj_add_flag(g_fab, LV_OBJ_FLAG_IGNORE_LAYOUT);
@@ -1985,7 +2011,8 @@ void add_compact_row(const Entry &entry, int index)
     lv_obj_set_style_radius(row, 8, 0);
     lv_obj_set_style_bg_color(row, lv_color_hex(c_accent()), 0);
     lv_obj_set_style_bg_opa(row, (int)g.rows.size() == g.selected ? 26 : LV_OPA_TRANSP, 0);
-    lv_obj_set_style_bg_opa(row, 30, LV_STATE_HOVERED);
+    if (g.m.has_mouse)
+        lv_obj_set_style_bg_opa(row, 30, LV_STATE_HOVERED);
     lv_obj_set_style_border_width(row, 1, 0);
     lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_color(row, lv_color_hex(c_border()), 0);
@@ -1999,9 +2026,18 @@ void add_compact_row(const Entry &entry, int index)
     lv_obj_t *name = label(copy, entry.name.c_str(), g.m.ui, c_text());
     lv_obj_set_width(name, lv_pct(100));
     lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
-    const std::string meta = entry.dir
-        ? std::string(T("filemgr.folder"))
-        : F("%s · %s", format_size(entry.size).c_str(), format_time_short(entry.mtime).c_str());
+    std::string meta;
+    if (entry.dir)
+    {
+        const int child_count = count_visible_children(entry.path);
+        meta = F("%s · %s", T("filemgr.folder"),
+                 F(T("filemgr.items"), child_count).c_str());
+    }
+    else
+    {
+        meta = F("%s · %s", format_size(entry.size).c_str(),
+                 format_time_short(entry.mtime).c_str());
+    }
     lv_obj_t *meta_label = label(copy, meta.c_str(), g.m.small, c_dim());
     lv_obj_set_width(meta_label, lv_pct(100));
     lv_label_set_long_mode(meta_label, LV_LABEL_LONG_DOT);
@@ -2023,7 +2059,8 @@ void add_table_row(const Entry &entry, int index)
     lv_obj_set_style_pad_right(row, 14, 0);
     lv_obj_set_style_bg_color(row, lv_color_hex(c_accent()), 0);
     lv_obj_set_style_bg_opa(row, (int)g.rows.size() == g.selected ? 26 : LV_OPA_TRANSP, 0);
-    lv_obj_set_style_bg_opa(row, 30, LV_STATE_HOVERED);
+    if (g.m.has_mouse)
+        lv_obj_set_style_bg_opa(row, 30, LV_STATE_HOVERED);
     lv_obj_set_style_border_width(row, 1, 0);
     lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_color(row, lv_color_hex(c_border()), 0);
@@ -2297,6 +2334,7 @@ lv_obj_t *overlay_root(bool dark)
     lv_obj_set_style_bg_color(overlay, lv_color_hex(0x05070a), 0);
     lv_obj_set_style_bg_opa(overlay, dark ? 180 : LV_OPA_TRANSP, 0);
     lv_obj_add_flag(overlay, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_move_foreground(overlay);
     return overlay;
 }
 

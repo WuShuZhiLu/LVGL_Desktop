@@ -50,6 +50,10 @@ Format:
   selection now rebuilds only the current page, without losing scroll position.
 - app-host no longer decodes a full-screen wallpaper synchronously on every
   launch; it uses the theme background and starts the app sooner.
+- File manager: touch scrolling no longer leaves multiple hover rows
+  highlighted; scrolling clears the selection; folder rows show
+  `Folder · N items`; the more menu says "Hide files" and the overlay stays
+  above the list.
 - File manager header and row icons now follow the prototype ratios (button
   icons at 42%, row icons at 34 px), with matching row padding and gaps.
 - The input capture thread now runs at a low real-time priority to reduce
