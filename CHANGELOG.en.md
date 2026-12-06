@@ -91,6 +91,8 @@ Format:
 - The status bar shows a battery glyph with percentage, and a charge glyph with
   AC; percentage also falls back to `energy_now/energy_full` or
   `charge_now/charge_full`.
+- The status bar shows Wi-Fi signal percentage from `/proc/net/wireless` next
+  to the Wi-Fi glyph, matching the prototype; wired networks show `ETH`.
 - Hardware cursor updates moved to a dedicated `ldesk-cursor` thread so a
   `drmModeSetPlane` vblank wait cannot block libinput capture.
 

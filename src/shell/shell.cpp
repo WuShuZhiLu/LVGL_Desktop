@@ -69,6 +69,7 @@ struct ShellCtx
     lv_obj_t *clock = nullptr;
     lv_obj_t *date = nullptr;
     lv_obj_t *net_status = nullptr;
+    lv_obj_t *signal_status = nullptr;
     lv_obj_t *batt_status = nullptr;
     lv_obj_t *power_status = nullptr;
     lv_obj_t *big_clock_box = nullptr;
@@ -435,18 +436,19 @@ void open_app(const std::string &id)
     dock_refresh();
 }
 
-void add_running_dot(lv_obj_t *btn, int width, int icon_size, bool below)
+void add_running_dot(lv_obj_t *btn, int icon_size)
 {
+    /* Keep the dot inside the button's flex layout: a child positioned below
+       a 64 px button is clipped by LVGL and never reached the framebuffer. */
     const int dot = std::max(5, (int)(5 * g_shell.scale));
+    const int gap = std::max(1, (int)g_shell.scale);
+    lv_obj_set_style_pad_gap(btn, gap, 0);
+    lv_obj_set_height(btn, icon_size + gap + dot);
+
     lv_obj_t *indicator = lv_obj_create(btn);
-    lv_obj_add_flag(indicator, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_clear_flag(indicator, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(indicator, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_size(indicator, dot, dot);
-    const int x = (width - icon_size) / 2 + (icon_size - dot) / 2;
-    const int y = below ? icon_size + (int)g_shell.scale
-                        : icon_size - dot - (int)(3 * g_shell.scale);
-    lv_obj_set_pos(indicator, x, y);
     lv_obj_set_style_radius(indicator, 999, 0);
     lv_obj_set_style_border_width(indicator, 0, 0);
     lv_obj_set_style_bg_color(indicator, lv_color_hex(ldesk_theme_current()->accent), 0);
@@ -460,9 +462,7 @@ lv_obj_t *make_dock_button(lv_obj_t *parent, const AppInfo &app)
     {
         return btn;
     }
-    const int tile = (int)(Theme::tile * g_shell.scale);
-    lv_obj_add_flag(btn, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-    add_running_dot(btn, tile, tile, true);
+    add_running_dot(btn, (int)(Theme::tile * g_shell.scale));
     return btn;
 }
 
@@ -555,6 +555,30 @@ int sys_int(const std::string &path, int fallback)
     return atoi(text.c_str());
 }
 
+int wifi_quality()
+{
+    FILE *file = fopen("/proc/net/wireless", "rb");
+    if (file == nullptr) return -1;
+    char line[256];
+    int quality = -1;
+    while (fgets(line, sizeof(line), file) != nullptr)
+    {
+        char ifname[32] = {};
+        int status = 0;
+        int link = 0;
+        if (sscanf(line, "%31[^:]: %d %d", ifname, &status, &link) == 3 &&
+            strncmp(ifname, "wl", 2) == 0)
+        {
+            if (link < 0) link = 0;
+            if (link > 100) link = 100;
+            quality = link;
+            break;
+        }
+    }
+    fclose(file);
+    return quality;
+}
+
 void update_status()
 {
     bool wifi = false;
@@ -572,6 +596,7 @@ void update_status()
         }
         closedir(dir);
     }
+    const int quality = wifi ? wifi_quality() : -1;
     if (g_shell.net_status != nullptr)
     {
         if (wifi || wired)
@@ -582,6 +607,20 @@ void update_status()
         else
         {
             lv_obj_add_flag(g_shell.net_status, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    if (g_shell.signal_status != nullptr)
+    {
+        if (quality >= 0)
+        {
+            char pct[16];
+            snprintf(pct, sizeof(pct), "%d%%", quality);
+            lv_label_set_text(g_shell.signal_status, pct);
+            lv_obj_clear_flag(g_shell.signal_status, LV_OBJ_FLAG_HIDDEN);
+        }
+        else
+        {
+            lv_obj_add_flag(g_shell.signal_status, LV_OBJ_FLAG_HIDDEN);
         }
     }
 
@@ -863,7 +902,7 @@ lv_obj_t *shell_init(lv_obj_t *screen, AppManager *mgr, float scale,
     /* 右上角网络 / 电量 / 供电状态 */
     lv_obj_t *status_right = lv_obj_create(g_shell.status);
     lv_obj_remove_style_all(status_right);
-    lv_obj_set_size(status_right, 208, LV_SIZE_CONTENT);
+    lv_obj_set_size(status_right, 264, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(status_right, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(status_right, LV_FLEX_ALIGN_END,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -877,6 +916,15 @@ lv_label_set_long_mode(g_shell.net_status, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_align(g_shell.net_status, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_set_style_text_font(g_shell.net_status, ldesk_ui_font(), 0);
     lv_obj_set_style_text_color(g_shell.net_status, text_color(), 0);
+
+    g_shell.signal_status = lv_label_create(status_right);
+    lv_label_set_text(g_shell.signal_status, "86%");
+    lv_obj_set_width(g_shell.signal_status, 44);
+    lv_obj_set_height(g_shell.signal_status, lv_font_get_line_height(ldesk_ui_font()));
+    lv_label_set_long_mode(g_shell.signal_status, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_align(g_shell.signal_status, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_style_text_font(g_shell.signal_status, ldesk_ui_font(), 0);
+    lv_obj_set_style_text_color(g_shell.signal_status, text_color(), 0);
 
     g_shell.batt_status = lv_label_create(status_right);
     lv_label_set_text(g_shell.batt_status, "--%");

@@ -43,6 +43,7 @@
 - 后台运行圆点只显示在 dock 应用图标下方，不再出现在桌面图标；圆点尺寸按原型改为 4–5 px。
 - dock 长按关闭气泡改为 32 px 圆形 + 下方三角指示，使用主题 danger 色和 SVG 风格 X，气泡底部对齐 dock 顶部而不是覆盖图标。
 - 状态栏电池改为电池图标 + 百分比，供电显示充电图标 + AC；补充 `energy_now/energy_full`、`charge_now/charge_full` 电量兜底。
+- 状态栏 Wi‑Fi 图标旁显示 `/proc/net/wireless` 的信号百分比，和原型一致；有线时只显示 `ETH`。
 - 硬件光标更新移到独立 `ldesk-cursor` 线程，避免 `drmModeSetPlane` 等待 vblank 时阻塞 libinput 采集。
 
 ### 优化
