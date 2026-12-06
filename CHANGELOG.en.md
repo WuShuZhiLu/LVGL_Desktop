@@ -80,9 +80,12 @@ Format:
 - Removing a mouse recomputes device capabilities immediately, so the cursor
   no longer stays behind; hotplug also refreshes `LDESK_HAS_MOUSE` and
   `LDESK_HAS_KEYBOARD`.
-- The Settings Wi-Fi password sheet now adapts to the screen (up to 560×440),
-  with a 52 px password field, 20 px keyboard labels and 40 px action buttons
-  for comfortable touch input on the 3.5″ panel.
+- The Settings Wi-Fi password sheet is now as wide as the Files dialog (up to
+  740×470), with a 60 px password field, 230 px keyboard and 44 px action
+  buttons.
+- Settings → Network gained a Wi-Fi radio switch (`nmcli radio wifi on/off`);
+  turning it off hides the scan list and shows an off state, and turning it on
+  refreshes the list automatically.
 - The running dot now appears only below the dock icon, not on desktop icons,
   and uses the prototype's 4–5 px size.
 - The dock long-press close bubble is now a 32 px circle with a downward
@@ -95,6 +98,10 @@ Format:
   to the Wi-Fi glyph, matching the prototype; wired networks show `ETH`.
 - Hardware cursor updates moved to a dedicated `ldesk-cursor` thread so a
   `drmModeSetPlane` vblank wait cannot block libinput capture.
+- This DSI panel only exposes an overlay plane, and that overlay is not
+  reliably composited above the primary by the VOP. The default now accepts
+  only real cursor planes; overlay is opt-in via `LDESK_HW_CURSOR=overlay`,
+  otherwise the LVGL cursor is used so the pointer cannot disappear.
 
 ### Improved
 

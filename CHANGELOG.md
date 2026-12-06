@@ -39,12 +39,14 @@
 - 文件管理头部与行图标按原型比例调整（按钮图标 42%、行图标 34px），行内边距和间距对齐原型。
 - 输入采集线程使用低优先级实时调度，降低 UI 重绘期间 libinput 事件处理延迟；移除 settings 每次重建都打印的 root 日志。
 - 鼠标拔出后立即重新计算设备能力，光标和运行状态不再残留；插拔鼠标/键盘时同步更新 `LDESK_HAS_MOUSE`/`LDESK_HAS_KEYBOARD`。
-- 设置 Wi‑Fi 连接弹窗按屏幕自适应（最大 560×440），密码框加高到 52 px、键盘字号 20、按钮 40 px，3.5″ 屏幕触摸输入不再局促。
+- 设置 Wi‑Fi 连接弹窗改为与文件管理同宽（最大 740×470），密码框 60 px、键盘 230 px、按钮 44 px，3.5″ 屏幕触摸输入不再局促。
+- 设置 → 网络新增 Wi‑Fi 总开关（`nmcli radio wifi on/off`）；关闭后隐藏扫描列表并显示“已关闭”，打开后自动刷新。
 - 后台运行圆点只显示在 dock 应用图标下方，不再出现在桌面图标；圆点尺寸按原型改为 4–5 px。
 - dock 长按关闭气泡改为 32 px 圆形 + 下方三角指示，使用主题 danger 色和 SVG 风格 X，气泡底部对齐 dock 顶部而不是覆盖图标。
 - 状态栏电池改为电池图标 + 百分比，供电显示充电图标 + AC；补充 `energy_now/energy_full`、`charge_now/charge_full` 电量兜底。
 - 状态栏 Wi‑Fi 图标旁显示 `/proc/net/wireless` 的信号百分比，和原型一致；有线时只显示 `ETH`。
 - 硬件光标更新移到独立 `ldesk-cursor` 线程，避免 `drmModeSetPlane` 等待 vblank 时阻塞 libinput 采集。
+- 这块 DSI 面板只提供 overlay 平面，overlay 光标在该 VOP 上会被主平面盖住/不合成，导致“能 hover 但看不到鼠标”。默认只接受真正的 cursor 平面；overlay 需显式 `LDESK_HW_CURSOR=overlay` 才尝试，否则自动回退 LVGL 光标。
 
 ### 优化
 

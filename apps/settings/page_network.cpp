@@ -180,6 +180,10 @@ NetworkState query_net()
     net.nm = nm_available();
     if (!net.nm) return net;
 
+    /* Older nmcli builds may not support "radio"; treat empty output as on. */
+    const std::string radio = trim_text(run_capture("nmcli radio wifi 2>/dev/null"));
+    net.wifi_enabled = radio != "disabled";
+
     const std::string status = run_capture(
         "nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status 2>/dev/null");
     size_t start = 0;
@@ -460,8 +464,8 @@ void open_connect_modal(const std::string &ssid, bool secure)
     lv_obj_t *sheet = card(overlay);
     /* Leave room for a full-size password field and keyboard on the 3.5"
        panel; the old 480x400 sheet made the input row feel cramped. */
-    const int sheet_w = std::min(g.display_w - 24, 560);
-    const int sheet_h = std::min(g.display_h - 24, 440);
+    const int sheet_w = std::min(g.display_w - 24, 740);
+    const int sheet_h = std::min(g.display_h - 8, 470);
     lv_obj_set_size(sheet, sheet_w, sheet_h);
     lv_obj_center(sheet);
     lv_obj_add_flag(sheet, LV_OBJ_FLAG_CLICKABLE);
@@ -479,14 +483,14 @@ void open_connect_modal(const std::string &ssid, bool secure)
 
     lv_obj_t *field = lv_textarea_create(sheet);
     lv_obj_set_width(field, lv_pct(100));
-    lv_obj_set_height(field, g.compact ? 52 : 44);
+    lv_obj_set_height(field, g.compact ? 60 : 52);
     lv_textarea_set_one_line(field, true);
     lv_textarea_set_password_mode(field, true);
     lv_textarea_set_placeholder_text(field, T("settings.network.password"));
     lv_obj_set_style_bg_color(field, C(col_surface2()), 0);
     lv_obj_set_style_text_color(field, C(col_text()), 0);
     lv_obj_set_style_text_font(field, font_body(), 0);
-    lv_obj_set_style_pad_left(field, 12, 0);
+    lv_obj_set_style_pad_left(field, 14, 0);
     lv_obj_set_style_border_width(field, 1, 0);
     lv_obj_set_style_border_color(field, C(col_border()), 0);
     lv_obj_set_style_radius(field, 8, 0);
@@ -499,7 +503,7 @@ void open_connect_modal(const std::string &ssid, bool secure)
 
     lv_obj_t *keyboard = lv_keyboard_create(sheet);
     lv_obj_set_width(keyboard, lv_pct(100));
-    lv_obj_set_height(keyboard, g.compact ? 200 : 180);
+    lv_obj_set_height(keyboard, g.compact ? 230 : 200);
     lv_keyboard_set_textarea(keyboard, field);
     lv_obj_set_style_bg_color(keyboard, C(col_surface2()), 0);
     lv_obj_set_style_text_font(keyboard, &lv_font_montserrat_20, 0);
@@ -516,8 +520,8 @@ void open_connect_modal(const std::string &ssid, bool secure)
                                     col_surface2(), col_text());
     lv_obj_t *join = solid_button(actions, T("settings.network.join"),
                                   col_accent(), 0xffffff);
-    lv_obj_set_height(cancel, g.compact ? 40 : 34);
-    lv_obj_set_height(join, g.compact ? 40 : 34);
+    lv_obj_set_height(cancel, g.compact ? 44 : 36);
+    lv_obj_set_height(join, g.compact ? 44 : 36);
     lv_obj_add_event_cb(cancel, modal_cancel, LV_EVENT_CLICKED, nullptr);
     lv_obj_add_event_cb(join, modal_join, LV_EVENT_CLICKED, nullptr);
 }
@@ -783,6 +787,61 @@ void network_connect_clicked(lv_event_t *e)
     start_connect(net.ssid, is_secure(net.security));
 }
 
+void set_wifi_enabled(bool on)
+{
+    if (g_net_busy) return;
+    net_run_async([on]() {
+        return run_args({"nmcli", "radio", "wifi", on ? "on" : "off"},
+                        nullptr) == 0 ? 0 : 1;
+    }, "settings.network.wifiToggleFailed");
+}
+
+void wifi_switch_card(lv_obj_t *parent)
+{
+    lv_obj_t *card_obj = card(parent);
+    lv_obj_set_width(card_obj, lv_pct(100));
+    lv_obj_set_height(card_obj, g.compact ? 54 : 46);
+    lv_obj_set_style_pad_left(card_obj, 15, 0);
+    lv_obj_set_style_pad_right(card_obj, 12, 0);
+    lv_obj_set_style_pad_top(card_obj, 8, 0);
+    lv_obj_set_style_pad_bottom(card_obj, 8, 0);
+    flex_row(card_obj, 10);
+
+    lv_obj_t *title = label(card_obj, T("settings.network.wifiRadio"),
+                            font_small(), col_text());
+    lv_obj_set_flex_grow(title, 1);
+    lv_obj_set_width(title, 1);
+    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_LEFT, 0);
+
+    const bool on = g.net.wifi_enabled;
+    label(card_obj, T(on ? "settings.network.wifiOn" : "settings.network.wifiOff"),
+          font_tiny(), on ? col_success() : col_dim());
+
+    lv_obj_t *sw = lv_button_create(card_obj);
+    lv_obj_remove_style_all(sw);
+    lv_obj_add_flag(sw, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(sw, 48, 26);
+    lv_obj_set_style_radius(sw, 999, 0);
+    lv_obj_set_style_bg_color(sw, C(on ? col_accent() : col_surface2()), 0);
+    lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(sw, 1, 0);
+    lv_obj_set_style_border_color(sw, C(col_border()), 0);
+    lv_obj_t *knob = lv_obj_create(sw);
+    lv_obj_remove_style_all(knob);
+    lv_obj_clear_flag(knob, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(knob, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(knob, 20, 20);
+    lv_obj_set_pos(knob, on ? 24 : 3, 3);
+    lv_obj_set_style_radius(knob, 999, 0);
+    lv_obj_set_style_bg_color(knob, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_bg_opa(knob, LV_OPA_COVER, 0);
+    lv_obj_set_style_shadow_width(knob, 3, 0);
+    lv_obj_set_style_shadow_opa(knob, 50, 0);
+    lv_obj_add_event_cb(sw, [](lv_event_t *) {
+        set_wifi_enabled(!g.net.wifi_enabled);
+    }, LV_EVENT_CLICKED, nullptr);
+}
+
 /* ------------------------------------------------------------------ page */
 
 void render_network()
@@ -820,6 +879,17 @@ void render_network()
 
     if (g.net_tab == 0)
     {
+        wifi_switch_card(g.page);
+        if (!g.net.wifi_enabled)
+        {
+            lv_obj_t *off = card(g.page);
+            label(off, T("settings.network.wifiOff"), font_body(), col_text());
+            lv_obj_t *hint = label(off, T("settings.network.wifiOffHint"),
+                                   font_small(), col_dim());
+            lv_obj_set_width(hint, lv_pct(100));
+            lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
+            return;
+        }
         lv_obj_t *current = card(g.page);
         lv_obj_set_style_pad_left(current, 15, 0);
         lv_obj_set_style_pad_right(current, 15, 0);

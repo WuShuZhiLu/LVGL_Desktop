@@ -98,6 +98,7 @@ struct WifiNetwork
 struct NetworkState
 {
     bool nm = false;
+    bool wifi_enabled = true;
     std::string wifi_dev;
     std::string wired_dev;
     bool wifi_connected = false;

@@ -357,6 +357,13 @@ bool DrmDisplayBackend::init_cursor_plane()
         return false;
     }
 
+    /* Only a real cursor plane is safe: the Rockchip overlay plane on this
+       panel accepts drmModeSetPlane but does not reliably composite our ARGB
+       cursor above the primary plane, leaving the pointer invisible while
+       hover still works.  Keep overlay as an explicit debug opt-in. */
+    const char *hw_cursor = getenv("LDESK_HW_CURSOR");
+    const bool allow_overlay = hw_cursor != nullptr &&
+                               strcmp(hw_cursor, "overlay") == 0;
     uint32_t best_plane = 0;
     int best_score = 0;
     bool best_is_cursor = false;
@@ -398,7 +405,7 @@ bool DrmDisplayBackend::init_cursor_plane()
                             score = 2;
                             is_cursor = true;
                         }
-                        else if (type == DRM_PLANE_TYPE_OVERLAY)
+                        else if (type == DRM_PLANE_TYPE_OVERLAY && allow_overlay)
                         {
                             score = 1;
                         }
@@ -419,7 +426,8 @@ bool DrmDisplayBackend::init_cursor_plane()
     drmModeFreePlaneResources(planes);
     if (best_plane == 0)
     {
-        LDESK_LOGW("drm: no hardware cursor plane, using LVGL cursor");
+        LDESK_LOGW("drm: no hardware cursor plane, using LVGL cursor%s",
+                   allow_overlay ? "" : " (overlay disabled)");
         m_cursor_failed = true;
         return false;
     }
