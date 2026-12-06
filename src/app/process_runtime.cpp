@@ -121,6 +121,10 @@ bool ProcessRuntime::start(const AppInfo &app, lv_obj_t *, AppInstance &)
         snprintf(number, sizeof(number), "%d", handshake[1]);
         setenv("LDESK_EXIT_FD", number, 1);
     }
+    else
+    {
+        unsetenv("LDESK_EXIT_FD");
+    }
     setenv("LDESK_APP_SO", app.so_path.c_str(), 1);
     setenv("LDESK_DISPLAY_BACKEND", m_display->backend.c_str(), 1);
     setenv("LDESK_DISPLAY_DEVICE", m_display->device.c_str(), 1);
