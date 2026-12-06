@@ -13,6 +13,7 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/inotify.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -262,6 +263,16 @@ bool LibinputInputBackend::init(const ConfInput &conf, int screen_w, int screen_
         deinit();
         return false;
     }
+    m_inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (m_inotify_fd < 0 ||
+        inotify_add_watch(m_inotify_fd, "/dev/input",
+                          IN_CREATE | IN_DELETE | IN_ATTRIB) < 0)
+    {
+        if (m_inotify_fd >= 0) close(m_inotify_fd);
+        m_inotify_fd = -1;
+        LDESK_LOGW("input: /dev/input hotplug watch unavailable: %s",
+                   strerror(errno));
+    }
 
     std::set<std::string> paths;
     add_spec_paths(paths, conf.touch);
@@ -292,23 +303,44 @@ bool LibinputInputBackend::init(const ConfInput &conf, int screen_w, int screen_
 int LibinputInputBackend::poll(InputEvent *events, int max, int timeout_ms)
 {
     if (m_api == nullptr || m_context == nullptr) return 0;
-    struct pollfd pfd = {};
-    pfd.fd = m_api->get_fd(m_context);
-    pfd.events = POLLIN;
-    const int ready = ::poll(&pfd, 1, timeout_ms);
+    struct pollfd pfds[2] = {};
+    pfds[0].fd = m_api->get_fd(m_context);
+    pfds[0].events = POLLIN;
+    int nfds = 1;
+    if (m_inotify_fd >= 0)
+    {
+        pfds[1].fd = m_inotify_fd;
+        pfds[1].events = POLLIN;
+        nfds = 2;
+    }
+    const int ready = ::poll(pfds, nfds, timeout_ms);
     if (ready < 0 && errno != EINTR)
     {
         return 0;
     }
-
-    /* libinput_path_create_context does not watch udev, so hotplugged
-       keyboards/mice need a cheap directory rescan. Do it only while idle
-       and at most every 500 ms; it stays off the active-event path. */
-    const uint32_t now = input_now_ms();
-    if (ready == 0 && (!m_has_mouse || !m_has_keyboard) &&
-        now - m_last_scan_ms >= 500)
+    if (nfds == 2 && (pfds[1].revents & POLLIN))
     {
-        m_last_scan_ms = now;
+        char buf[4096];
+        while (::read(m_inotify_fd, buf, sizeof(buf)) > 0) { }
+        m_scan_pending = true;
+    }
+
+    /* libinput_path_create_context does not monitor udev itself. inotify
+       wakes us only when /dev/input changes, so normal pointer dispatch never
+       pays for a directory rescan. The fallback rescans only while there is
+       no pointer at all. */
+    if (m_inotify_fd < 0)
+    {
+        const uint32_t now = input_now_ms();
+        if (ready == 0 && !m_has_mouse && now - m_last_scan_ms >= 2000)
+        {
+            m_last_scan_ms = now;
+            m_scan_pending = true;
+        }
+    }
+    if (m_scan_pending)
+    {
+        m_scan_pending = false;
         scan_auto_devices();
     }
 

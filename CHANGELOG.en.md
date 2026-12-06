@@ -78,12 +78,12 @@ Format:
 - The desktop status bar now shows the real network type (Wi-Fi/ETH), battery
   percentage and AC/charging state, refreshed every 5 s; running apps get an
   accent dot below their dock icon.
-- Input: libinput rescans `/dev/input` every 500 ms while idle, so a hotplugged
-  mouse/keyboard is picked up without a restart; pointer motion is coalesced to
-  the latest position each frame, removing high-rate mouse lag.
+- Input: an inotify watch on `/dev/input` handles hotplug without periodic
+  rescans; pointer motion is coalesced to the latest position each frame,
+  removing high-rate mouse lag.
 - The input capture thread is pinned to a dedicated CPU and tries SCHED_FIFO
-  priority 20 (falling back to nice -20); hotplug scans stop once a mouse and
-  keyboard are present, reducing UI-render preemption of libinput dispatch.
+  priority 20 (falling back to nice -20); inotify scans only on device changes,
+  reducing UI-render preemption of libinput dispatch.
 - Files: cancelling the more menu no longer jumps the list to the bottom;
   row buttons no longer auto-scroll when focused, and the previous scroll
   position is restored on cancel.
