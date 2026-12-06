@@ -475,6 +475,52 @@ bool DrmDisplayBackend::init_cursor_plane()
     }
 
     m_cursor_plane = best_plane;
+
+    /* An overlay plane may default to no alpha blending.  Explicitly select a
+       per-pixel blend mode and full plane alpha so the 64x64 cursor does not
+       appear as an opaque black square. */
+    drmModeObjectProperties *props =
+        drmModeObjectGetProperties(m_fd, m_cursor_plane, DRM_MODE_OBJECT_PLANE);
+    if (props != nullptr)
+    {
+        for (uint32_t p = 0; p < props->count_props; p++)
+        {
+            drmModePropertyRes *prop =
+                drmModeGetProperty(m_fd, props->props[p]);
+            if (prop == nullptr) continue;
+            if (strcmp(prop->name, "pixel blend mode") == 0 &&
+                (prop->flags & DRM_MODE_PROP_ENUM))
+            {
+                for (int e = 0; e < prop->count_enums; e++)
+                {
+                    if (strcmp(prop->enums[e].name, "Pre-multiplied") == 0 ||
+                        strcmp(prop->enums[e].name, "Coverage") == 0)
+                    {
+                        m_cursor_blend_prop = prop->prop_id;
+                        m_cursor_blend_value = prop->enums[e].value;
+                        break;
+                    }
+                }
+            }
+            else if (strcmp(prop->name, "alpha") == 0)
+            {
+                m_cursor_alpha_prop = prop->prop_id;
+            }
+            drmModeFreeProperty(prop);
+        }
+        drmModeFreeObjectProperties(props);
+    }
+    if (m_cursor_blend_prop != 0)
+    {
+        drmModeObjectSetProperty(m_fd, m_cursor_plane, DRM_MODE_OBJECT_PLANE,
+                                 m_cursor_blend_prop, m_cursor_blend_value);
+    }
+    if (m_cursor_alpha_prop != 0)
+    {
+        drmModeObjectSetProperty(m_fd, m_cursor_plane, DRM_MODE_OBJECT_PLANE,
+                                 m_cursor_alpha_prop, 0xffff);
+    }
+
     int unused_w = 0, unused_h = 0;
     turn_cursor(m_rotation, unused_w, unused_h, m_cursor_hotspot_x,
                 m_cursor_hotspot_y);
