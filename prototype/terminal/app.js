@@ -30,13 +30,13 @@ const PRESETS = {
 
 const TEXT = {
   zh: {
-    title: "终端", tab: "终端", run: "运行", keyboard: "键盘", hide: "收起",
+    title: "终端", tab: "终端", newTab: "新建终端", run: "运行", keyboard: "键盘", hide: "收起",
     placeholder: "输入命令…", welcome: "输入命令并按回车运行。",
     running: "运行中", meta: "sh", cwdHome: "~", notFound: "未找到命令",
     exit: "退出码", about: "关于终端", version: "版本", close: "关闭"
   },
   en: {
-    title: "Terminal", tab: "Terminal", run: "Run", keyboard: "Keyboard", hide: "Hide",
+    title: "Terminal", tab: "Terminal", newTab: "New terminal", run: "Run", keyboard: "Keyboard", hide: "Hide",
     placeholder: "Type a command…", welcome: "Type a command and press Enter.",
     running: "running", meta: "sh", cwdHome: "~", notFound: "command not found",
     exit: "exit", about: "About Terminal", version: "Version", close: "Close"
@@ -150,14 +150,22 @@ function tabsMarkup() {
   const tabs = state.tabs.map((tab, index) => `
     <button type="button" class="tab ${index === state.active ? "is-active" : ""}"
             data-action="tab" data-index="${index}">
-      <span class="tab-name">${escapeHTML(tabName(index))}</span>
+      <span class="tab-text">
+        <span class="tab-name">${escapeHTML(tabName(index))}</span>
+        <span class="tab-cwd">${escapeHTML(tab.cwd)}</span>
+      </span>
       ${state.tabs.length > 1
         ? `<span class="tab-close" role="button" tabindex="-1" data-action="close-tab" data-index="${index}">×</span>`
         : ""}
     </button>`).join("");
-  return `${tabs}
+  return `<div class="tabs-head">${escapeHTML(t("tab"))}</div>
+    ${tabs}
     <button type="button" class="tab-add" data-action="add-tab"
-            ${state.tabs.length >= 4 ? "disabled" : ""}>+</button>`;
+            ${state.tabs.length >= 4 ? "disabled" : ""}>
+      <span class="tab-add-icon">+</span>
+      <span class="tab-add-label">${escapeHTML(t("newTab"))}</span>
+    </button>
+    <div class="rail-meta">${escapeHTML(metaText())}</div>`;
 }
 
 function aboutMarkup() {

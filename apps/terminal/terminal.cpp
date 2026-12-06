@@ -100,7 +100,11 @@ lv_font_t g_cjk28;
 
 lv_obj_t *g_root = nullptr;
 lv_obj_t *g_header = nullptr;
+lv_obj_t *g_sidebar = nullptr;
 lv_obj_t *g_tabbar = nullptr;
+lv_obj_t *g_side_foot = nullptr;
+lv_obj_t *g_side_meta = nullptr;
+bool g_tabs_vertical = false;
 lv_obj_t *g_content = nullptr;
 lv_obj_t *g_card = nullptr;
 lv_obj_t *g_output_scroll = nullptr;
@@ -310,13 +314,33 @@ void refresh_output()
     scroll_output_to_bottom();
 }
 
+std::string clip_left(const std::string &text, size_t max_chars)
+{
+    if (text.size() <= max_chars) return text;
+    size_t pos = text.size();
+    size_t count = 0;
+    while (pos > 0 && count + 1 < max_chars)
+    {
+        pos--;
+        while (pos > 0 && ((unsigned char)text[pos] & 0xC0) == 0x80) pos--;
+        count++;
+    }
+    return "…" + text.substr(pos);
+}
+
+std::string meta_cwd(const std::string &cwd)
+{
+    std::string text = short_cwd(cwd);
+    return clip_left(text, g_m.portrait ? 14 : 22);
+}
+
 std::string active_meta()
 {
     if (g_tabs.empty()) return "sh";
     const Tab &tab = g_tabs[g_active];
     if (tab.running) return F("%s · %s", T("terminal.running"),
-                              short_cwd(tab.cwd).c_str());
-    return F("sh · %s", short_cwd(tab.cwd).c_str());
+                              meta_cwd(tab.cwd).c_str());
+    return F("sh · %s", meta_cwd(tab.cwd).c_str());
 }
 
 void refresh_meta()
@@ -324,6 +348,10 @@ void refresh_meta()
     if (g_meta != nullptr)
     {
         lv_label_set_text(g_meta, active_meta().c_str());
+    }
+    if (g_side_meta != nullptr)
+    {
+        lv_label_set_text(g_side_meta, active_meta().c_str());
     }
 }
 
@@ -549,6 +577,95 @@ void refresh_tabs()
 {
     if (g_tabbar == nullptr) return;
     lv_obj_clean(g_tabbar);
+
+    if (g_tabs_vertical)
+    {
+        const bool can_add = g_tabs.size() < 4;
+        for (size_t i = 0; i < g_tabs.size(); i++)
+        {
+            const bool selected = (int)i == g_active;
+            lv_obj_t *btn = lv_button_create(g_tabbar);
+            lv_obj_remove_style_all(btn);
+            lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_width(btn, lv_pct(100));
+            lv_obj_set_height(btn, g_m.wide ? 58 : 52);
+            lv_obj_set_style_radius(btn, 8, 0);
+            lv_obj_set_style_pad_left(btn, 14, 0);
+            lv_obj_set_style_pad_right(btn, 8, 0);
+            lv_obj_set_style_bg_color(btn, lv_color_hex(c_accent()), 0);
+            lv_obj_set_style_bg_opa(btn, selected ? 30 : 0, 0);
+            lv_obj_set_style_border_width(btn, selected ? 3 : 0, 0);
+            lv_obj_set_style_border_side(btn, LV_BORDER_SIDE_LEFT, 0);
+            lv_obj_set_style_border_color(btn, lv_color_hex(c_accent()), 0);
+            flex_row(btn, 8);
+
+            lv_obj_t *texts = box(btn);
+            lv_obj_set_flex_grow(texts, 1);
+            lv_obj_set_height(texts, lv_pct(100));
+            flex_col(texts, 2);
+            lv_obj_set_flex_align(texts, LV_FLEX_ALIGN_CENTER,
+                                  LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+            lv_obj_set_style_pad_right(texts, g_tabs.size() > 1 ? 22 : 0, 0);
+            lv_obj_t *name = label(texts, F("%s %d", T("terminal.tab"), (int)i + 1).c_str(),
+                                   g_m.small, selected ? c_accent() : c_text());
+            lv_obj_set_width(name, lv_pct(100));
+            lv_obj_set_height(name, g_m.small->line_height);
+            lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+            lv_obj_t *cwd = label(texts, short_cwd(g_tabs[i].cwd).c_str(),
+                                  g_m.mono, c_dim());
+            lv_obj_set_width(cwd, lv_pct(100));
+            lv_obj_set_height(cwd, g_m.mono->line_height);
+            lv_label_set_long_mode(cwd, LV_LABEL_LONG_DOT);
+
+            if (g_tabs.size() > 1)
+            {
+                lv_obj_t *close = lv_button_create(btn);
+                lv_obj_remove_style_all(close);
+                lv_obj_add_flag(close, LV_OBJ_FLAG_CLICKABLE);
+                lv_obj_add_flag(close, LV_OBJ_FLAG_IGNORE_LAYOUT);
+                lv_obj_set_size(close, 24, 24);
+                lv_obj_set_style_radius(close, 6, 0);
+                lv_obj_set_style_bg_color(close, lv_color_hex(c_surface2()), 0);
+                lv_obj_set_style_bg_opa(close, 160, LV_STATE_HOVERED);
+                lv_obj_align(close, LV_ALIGN_RIGHT_MID, -6, 0);
+                lv_obj_t *x = label(close, "×", g_m.small, c_dim());
+                lv_obj_center(x);
+                lv_obj_add_event_cb(close, tab_close_clicked, LV_EVENT_CLICKED,
+                                    (void *)(intptr_t)i);
+            }
+            lv_obj_add_event_cb(btn, tab_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        }
+
+        if (g_side_foot != nullptr)
+        {
+            lv_obj_clean(g_side_foot);
+            lv_obj_t *add = lv_button_create(g_side_foot);
+            lv_obj_remove_style_all(add);
+            lv_obj_add_flag(add, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_width(add, lv_pct(100));
+            lv_obj_set_height(add, g_m.wide ? 40 : 36);
+            lv_obj_set_style_radius(add, 8, 0);
+            lv_obj_set_style_bg_color(add, lv_color_hex(c_surface2()), 0);
+            lv_obj_set_style_bg_opa(add, can_add ? LV_OPA_COVER : 80, 0);
+            flex_row(add, 8);
+            lv_obj_t *plus = label(add, "+", g_m.ui,
+                                   can_add ? c_accent() : c_dim());
+            lv_obj_t *add_label = label(add, T("terminal.newTab"),
+                                        g_m.small, can_add ? c_accent() : c_dim());
+            lv_obj_set_flex_grow(add_label, 1);
+            if (can_add)
+            {
+                lv_obj_add_event_cb(add, [](lv_event_t *) { new_tab(); },
+                                    LV_EVENT_CLICKED, nullptr);
+            }
+            g_side_meta = label(g_side_foot, active_meta().c_str(), g_m.mono, c_dim());
+            lv_obj_set_width(g_side_meta, lv_pct(100));
+            lv_obj_set_height(g_side_meta, g_m.mono->line_height);
+            lv_label_set_long_mode(g_side_meta, LV_LABEL_LONG_DOT);
+        }
+        return;
+    }
+
     for (size_t i = 0; i < g_tabs.size(); i++)
     {
         const bool selected = (int)i == g_active;
@@ -680,6 +797,7 @@ void start_command(Tab &tab, const std::string &command)
         change_directory(tab, command.size() > 2 ? command.substr(3) : "");
         refresh_output();
         refresh_meta();
+        refresh_tabs();
         return;
     }
     if (command == "clear" || command == "cls")
@@ -1059,7 +1177,7 @@ void build_header()
     lv_obj_t *spacer = box(g_header);
     lv_obj_set_flex_grow(spacer, 1);
 
-    g_meta = label(g_header, "", g_m.small, c_dim());
+    g_meta = label(g_header, "", g_m.mono, c_dim());
     lv_obj_set_style_bg_color(g_meta, lv_color_hex(c_surface()), 0);
     lv_obj_set_style_bg_opa(g_meta, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(g_meta, 1, 0);
@@ -1079,9 +1197,55 @@ void build_header()
     if (g_has_mouse) build_window_controls(g_header, g_m.compact ? 36 : 28);
 }
 
-void build_tabs()
+void build_tabs(lv_obj_t *parent, bool vertical)
 {
-    g_tabbar = box(g_root);
+    g_tabs_vertical = vertical;
+    if (vertical)
+    {
+        g_sidebar = box(parent);
+        lv_obj_set_size(g_sidebar, g_m.wide ? 260 : 220, lv_pct(100));
+        lv_obj_set_style_bg_color(g_sidebar, lv_color_hex(c_surface()), 0);
+        lv_obj_set_style_bg_opa(g_sidebar, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(g_sidebar, 1, 0);
+        lv_obj_set_style_border_side(g_sidebar, LV_BORDER_SIDE_RIGHT, 0);
+        lv_obj_set_style_border_color(g_sidebar, lv_color_hex(c_border()), 0);
+        flex_col(g_sidebar, 0);
+
+        lv_obj_t *label_sessions = label(g_sidebar, T("terminal.tab"),
+                                         g_m.small, c_dim());
+        lv_obj_set_style_pad_left(label_sessions, 16, 0);
+        lv_obj_set_style_pad_top(label_sessions, 12, 0);
+        lv_obj_set_style_pad_bottom(label_sessions, 8, 0);
+
+        g_tabbar = box(g_sidebar);
+        lv_obj_set_width(g_tabbar, lv_pct(100));
+        lv_obj_set_flex_grow(g_tabbar, 1);
+        lv_obj_add_flag(g_tabbar, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(g_tabbar, LV_DIR_VER);
+        lv_obj_set_scrollbar_mode(g_tabbar, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_set_style_pad_left(g_tabbar, 10, 0);
+        lv_obj_set_style_pad_right(g_tabbar, 10, 0);
+        lv_obj_set_style_pad_bottom(g_tabbar, 10, 0);
+        flex_col(g_tabbar, 4);
+
+        g_side_foot = box(g_sidebar);
+        lv_obj_set_width(g_side_foot, lv_pct(100));
+        lv_obj_set_style_pad_left(g_side_foot, 12, 0);
+        lv_obj_set_style_pad_right(g_side_foot, 12, 0);
+        lv_obj_set_style_pad_top(g_side_foot, 10, 0);
+        lv_obj_set_style_pad_bottom(g_side_foot, 10, 0);
+        lv_obj_set_style_pad_row(g_side_foot, 8, 0);
+        lv_obj_set_style_border_width(g_side_foot, 1, 0);
+        lv_obj_set_style_border_side(g_side_foot, LV_BORDER_SIDE_TOP, 0);
+        lv_obj_set_style_border_color(g_side_foot, lv_color_hex(c_border()), 0);
+        lv_obj_set_style_border_opa(g_side_foot, LV_OPA_60, 0);
+        flex_col(g_side_foot, 8);
+        refresh_tabs();
+        refresh_meta();
+        return;
+    }
+
+    g_tabbar = box(parent);
     lv_obj_set_width(g_tabbar, lv_pct(100));
     lv_obj_set_height(g_tabbar, g_m.tab_h);
     lv_obj_set_style_pad_left(g_tabbar, g_m.pad, 0);
@@ -1091,11 +1255,12 @@ void build_tabs()
     refresh_tabs();
 }
 
-void build_content()
+void build_content(lv_obj_t *parent, bool vertical)
 {
-    g_content = box(g_root);
+    g_content = box(parent);
     lv_obj_set_flex_grow(g_content, 1);
-    lv_obj_set_width(g_content, lv_pct(100));
+    lv_obj_set_width(g_content, vertical ? 0 : lv_pct(100));
+    if (vertical) lv_obj_set_height(g_content, lv_pct(100));
     lv_obj_set_style_pad_left(g_content, g_m.pad, 0);
     lv_obj_set_style_pad_right(g_content, g_m.pad, 0);
     lv_obj_set_style_pad_bottom(g_content, g_m.compact ? 12 : 12, 0);
@@ -1242,8 +1407,20 @@ void build_ui()
     flex_col(g_root, 0);
 
     build_header();
-    build_tabs();
-    build_content();
+    if (g_m.compact)
+    {
+        build_tabs(g_root, false);
+        build_content(g_root, false);
+    }
+    else
+    {
+        lv_obj_t *body = box(g_root);
+        lv_obj_set_width(body, lv_pct(100));
+        lv_obj_set_flex_grow(body, 1);
+        flex_row(body, 0);
+        build_tabs(body, true);
+        build_content(body, true);
+    }
     refresh_output();
     refresh_meta();
 }
@@ -1322,6 +1499,10 @@ extern "C" void ldesk_app_deinit(void)
     g_root = nullptr;
     g_output = nullptr;
     g_welcome = nullptr;
+    g_sidebar = nullptr;
+    g_side_foot = nullptr;
+    g_side_meta = nullptr;
+    g_tabs_vertical = false;
     g_input = nullptr;
     g_keyboard = nullptr;
 }

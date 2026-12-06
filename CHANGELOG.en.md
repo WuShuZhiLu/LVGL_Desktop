@@ -33,6 +33,10 @@ Format:
   page-padding tiers.
 - The large-screen Shell desktop now uses a left app rail, a large clock and a
   30%-wide dock; small screens keep the phone icon row and 42% dock.
+- The large-screen Terminal now uses a left session rail (220/260 px) beside the
+  terminal card under the header. Session rows show the name, working
+  directory and close button, with a full-width "New terminal" button at the
+  bottom; the 3.5″ compact layout keeps horizontal tabs.
 
 ### Fixed
 
