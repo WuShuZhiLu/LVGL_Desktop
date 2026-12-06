@@ -25,6 +25,9 @@ const lv_font_t *ldesk_app_font(void);
 /** 当前语言的大号字体(标题/页头) */
 const lv_font_t *ldesk_app_font_large(void);
 
+/** 指定像素大小的 CJK 字体(11/12/13/14/16/17/18/19/20/22/26/28/30/31/44) */
+const lv_font_t *ldesk_app_font_cjk(int pixel_size);
+
 /** 当前主题调色板(只读) */
 const ldesk_theme_t *ldesk_app_theme(void);
 

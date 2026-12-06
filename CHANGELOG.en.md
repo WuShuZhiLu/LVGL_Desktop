@@ -42,6 +42,14 @@ Format:
   dock icon resumes from that state and the dock dot stays lit. The window ×
   and `exit` still terminate the process; long-pressing the dock icon closes a
   background instance.
+- New **Image Viewer** app: thumbnail grid, full-screen view, zoom, previous/
+  next and folder back; thumbnails decode asynchronously.
+- New **Music and Video Player** app: music/video library, playlist,
+  play/pause/previous/next, progress and duration, video frames. It prefers
+  system `gst-launch-1.0` or `ffmpeg/ffplay` and shows a clear message when no
+  backend is available.
+- The Shell dock now grows with the number of fixed apps, so five dock apps
+  fit at 800×480 without overflow.
 
 ### Fixed
 

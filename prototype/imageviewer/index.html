@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ldesk · 图片查看器原型</title>
+<style>
+  :root{--bg:#eef1f5;--card:#fff;--text:#14181e;--dim:#697386;--accent:#0a84ff;--line:#dfe4ea}
+  *{box-sizing:border-box}
+  body{margin:0;padding:28px;background:#20242b;color:#e9edf3;font:14px/1.45 -apple-system,"Noto Sans SC",sans-serif}
+  h1{font-size:18px;margin:0 0 4px} p{margin:0;color:#aab3c0}
+  .row{display:flex;flex-wrap:wrap;gap:24px;margin-top:24px;align-items:flex-start}
+  .device{width:800px;height:480px;background:var(--bg);border-radius:20px;overflow:hidden;color:var(--text);box-shadow:0 24px 60px #0008}
+  .bar{height:84px;display:flex;align-items:center;gap:12px;padding:0 14px}
+  .circle{width:48px;height:48px;border-radius:50%;background:#fff;border:1px solid var(--line);display:grid;place-items:center;font-size:24px}
+  .title{font-size:22px;font-weight:600}.sub{font-size:14px;color:var(--dim)}
+  .grow{flex:1}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:0 14px 14px}
+  .tile{height:150px;border-radius:12px;background:linear-gradient(135deg,#163d59,#4e8ba8);position:relative;overflow:hidden}
+  .tile:after{content:"";position:absolute;inset:22% 18%;border:3px solid #fff8;border-radius:8px;transform:rotate(-4deg)}
+  .tile span{position:absolute;left:0;right:0;bottom:-28px;text-align:center;color:var(--text);font-size:14px}
+  .viewer{background:#050607;color:#fff}
+  .viewer .bar{color:#fff}.viewer .circle{background:#ffffff12;border-color:#ffffff24}
+  .photo{height:312px;display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,#1c4d62,#050607 70%)}
+  .photo div{width:540px;height:300px;border-radius:4px;background:linear-gradient(135deg,#0d2837,#2b6f86);box-shadow:0 18px 50px #0008}
+  .controls{height:84px;display:flex;align-items:center;justify-content:center;gap:22px}
+  .controls .circle{width:48px;height:48px}
+  .label{font-size:13px;color:#aab3c0;margin-top:8px}
+</style>
+</head>
+<body>
+  <h1>图片查看器 · Images</h1>
+  <p>small 800×480 · 缩略图网格 / 全屏查看 · 与生产界面同 tokens</p>
+  <div class="row">
+    <div>
+      <div class="device">
+        <div class="bar"><div class="circle">‹</div><div><div class="title">图片</div><div class="sub">/home/user/Pictures</div></div><div class="grow"></div><div class="circle">↻</div></div>
+        <div class="grid">
+          <div class="tile"><span>海边.jpg</span></div><div class="tile"><span>城市.jpg</span></div><div class="tile"><span>花园.jpg</span></div>
+          <div class="tile"><span>山景.jpg</span></div><div class="tile"><span>夜景.jpg</span></div><div class="tile"><span>tide.jpg</span></div>
+        </div>
+      </div>
+      <div class="label">缩略图网格：3 列 / 2 列竖屏，后台解码</div>
+    </div>
+    <div>
+      <div class="device viewer">
+        <div class="bar"><div class="circle">‹</div><div><div class="title">tide.jpg</div><div class="sub" style="color:#9aa3b0">1 / 6</div></div></div>
+        <div class="photo"><div></div></div>
+        <div class="controls"><div class="circle">‹</div><div class="circle">−</div><span>1x</span><div class="circle">＋</div><div class="circle">›</div></div>
+      </div>
+      <div class="label">全屏查看：缩放 1x–4x、上一张/下一张</div>
+    </div>
+  </div>
+</body>
+</html>

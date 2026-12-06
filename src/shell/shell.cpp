@@ -994,7 +994,24 @@ lv_label_set_long_mode(g_shell.power_status, LV_LABEL_LONG_CLIP);
     /* 底部 dock */
     g_shell.dock = lv_obj_create(screen);
     lv_obj_clear_flag(g_shell.dock, LV_OBJ_FLAG_SCROLLABLE);
-    const int dock_w = w * dock_width_pct() / 100;
+    int dock_count = 0;
+    if (g_shell.mgr != nullptr)
+    {
+        for (const AppInfo &app : g_shell.mgr->apps())
+        {
+            if (app.dock) dock_count++;
+        }
+    }
+    const int dock_tile = (int)(Theme::tile * scale);
+    const int dock_gap = (int)(Theme::gap * scale);
+    const int dock_pad = (int)(8 * scale);
+    const int dock_needed = std::max(0, dock_count) * dock_tile +
+                            std::max(0, dock_count - 1) * dock_gap + dock_pad * 2;
+    int dock_w = w * dock_width_pct() / 100;
+    if (dock_needed > dock_w)
+    {
+        dock_w = std::min(w - (int)(16 * scale), dock_needed);
+    }
     lv_obj_set_size(g_shell.dock, dock_w, dock_h);
     lv_obj_set_pos(g_shell.dock, (w - dock_w) / 2, h - dock_h - 8);
     lv_obj_set_style_pad_all(g_shell.dock, (int)(8 * scale), 0);

@@ -1,0 +1,19 @@
+{
+    "schema_version": 1,
+    "id": "imageviewer",
+    "name": "Images",
+    "version": "0.1.0",
+    "runtime_abi": 1,
+    "entry": "libimageviewer.so",
+    "icon": "resources/icons",
+    "icon_color": "#0a84ff",
+    "dock": true,
+    "permissions": [
+        "filesystem.read:/home",
+        "filesystem.read:/media",
+        "filesystem.read:/mnt"
+    ],
+    "min_width": 320,
+    "min_height": 240,
+    "autostart": false
+}
