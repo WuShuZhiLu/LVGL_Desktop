@@ -28,12 +28,12 @@ Format:
   metric cards.
 - Files and Terminal use their single-column phone layout on portrait tablet
   widths; the 3.5″ compact layout is unchanged.
-- Land the Settings compact layout at 1.2× (fonts, row heights, cards, icons);
-  7″ touch, 7″ pointer and wide screens now use distinct sidebar, header and
-  page-padding tiers.
+- Settings uses the prototype sizes directly: small = 28 title / 20 body /
+  16 small / 48 controls / 84 header; default = 200 px sidebar and 56 px
+  header; wide = 260 / 64.
 - The large-screen Shell desktop now uses a left app rail, a large clock and a
   30%-wide dock; small screens keep the phone icon row and 42% dock.
-- The large-screen Terminal now uses a left session rail (220/260 px) beside the
+- The large-screen Terminal now uses a left session rail (200/260 px) beside the
   terminal card under the header. Session rows show the name, working
   directory and close button, with a full-width "New terminal" button at the
   bottom; the 3.5″ compact layout keeps horizontal tabs.
@@ -75,10 +75,19 @@ Format:
 
 ### Improved
 
+- Unify the desktop and every app on two layout classes only: `small`
+  (diagonal < 6") and `default` (>= 6"). Mouse/keyboard presence now only
+  controls the top-right hover `−`/`×`; it never selects a layout. Default
+  layouts adapt to resolution, with portrait-specific header/sidebar widths.
+- Share one size set across Settings/Files/Terminal: small = 28 title / 20
+  body / 48 controls / 84 header; default = 28 / 16 / 44 / 56 with a 200 px
+  sidebar; wide default = 28 / 20 / 48 / 64 with a 260 px sidebar. Window
+  controls match the header buttons, and the desktop app rail puts labels
+  below icons.
 - App launch uses `posix_spawn` instead of `fork` + child-side `setenv`, which
   is safer in a threaded host and removes some launch overhead.
-- Settings font tiers: compact 31/19/17/13, wide 28/18/16/13, and a denser
-  22/14/11 set for 7″ pointer layouts.
+- Settings font tiers: small 28/20/16/14, default 28/16/14/11, wide
+  28/20/16/14.
 - DRM rendering path: sync only the previous frame's damage box instead of a
   full-frame copy, and give LVGL a full-screen draw buffer. Page flip is
   verified on the first frame and then runs asynchronously, with a SetCrtc

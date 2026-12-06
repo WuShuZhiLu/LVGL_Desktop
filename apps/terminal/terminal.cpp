@@ -6,6 +6,7 @@
 #include <ldesk/app_ui.h>
 #include <ldesk/font.h>
 #include <ldesk/i18n.h>
+#include <ldesk/layout.h>
 #include <ldesk/swipe_gesture.h>
 #include <ldesk/theme.h>
 
@@ -51,7 +52,7 @@ struct Metrics
     bool compact = false;
     bool wide = false;
     bool portrait = false;
-    bool touch = true;
+    int rail_w = 220;
     int w = 800;
     int h = 480;
     int header_h = 84;
@@ -67,6 +68,7 @@ struct Metrics
     const lv_font_t *title = nullptr;
     const lv_font_t *keyboard = nullptr;
     const lv_font_t *symbol = nullptr;
+    const lv_font_t *glyph = nullptr;
 };
 
 Metrics g_m;
@@ -387,33 +389,15 @@ void init_metrics(int width, int height)
 {
     g_m.w = width;
     g_m.h = height;
-    const bool has_mouse = env_flag("LDESK_HAS_MOUSE");
-    const bool has_keyboard = env_flag("LDESK_HAS_KEYBOARD");
-    const bool pointer = has_mouse || has_keyboard;
 
-    const char *diag_env = getenv("LDESK_DISPLAY_DIAGONAL_IN");
-    const double diagonal = diag_env != nullptr ? atof(diag_env) : 0.0;
-    const bool small_panel = diagonal > 0.0 && diagonal < 5.5;
-    const bool portrait = height > width;
-    const bool desktop_fits = width >= 760 && height >= 440;
-    const bool large_canvas = (long)width * height >= 800 * 600;
-    bool desktop = desktop_fits && !small_panel &&
-                   (diagonal >= 6.5 || pointer ||
-                    (diagonal <= 0.0 && large_canvas));
-    if (diagonal <= 0.0 && !pointer && !large_canvas) desktop = false;
-    if (portrait && width < 1000) desktop = false;
-
-    g_m.compact = !desktop;
+    const ldesk::ScreenLayout layout = ldesk::screen_layout(width, height);
+    g_m.compact = layout.small;
+    g_m.portrait = layout.portrait;
     g_m.wide = !g_m.compact && width >= 1000;
-    g_m.portrait = portrait;
-    g_m.touch = !pointer;
 
-    const double ppi = diagonal > 0.0
-        ? std::sqrt((double)width * width + (double)height * height) / diagonal
-        : 143.0;
-    int tier = 0;
-    if (ppi >= 200.0) tier = 2;
-    else if (ppi >= 170.0) tier = 1;
+    /* Font density follows the logical resolution; input devices do not
+       change the layout. */
+    const int tier = g_m.compact ? 2 : width >= 1200 ? 2 : width >= 1000 ? 1 : 0;
 
     auto install_cjk = [](lv_font_t &dst, const lv_font_t &src, int size,
                           bool use_full) {
@@ -466,18 +450,21 @@ void init_metrics(int width, int height)
         g_m.input_h = 64;
         g_m.keyboard_h = 200;
         g_m.pad = 14;
-        g_m.button = 72;
+        g_m.button = 48;
         g_m.radius = 16;
+        g_m.glyph = &g_cjk20;
     }
     else
     {
         g_m.header_h = g_m.wide ? 64 : 56;
-        g_m.tab_h = g_m.wide ? 44 : (g_m.touch ? 40 : 36);
-        g_m.input_h = g_m.wide ? 56 : (g_m.touch ? 52 : 46);
+        g_m.tab_h = g_m.wide ? 44 : 40;
+        g_m.input_h = g_m.wide ? 56 : 52;
         g_m.keyboard_h = 210;
         g_m.pad = g_m.wide ? 24 : 20;
-        g_m.button = g_m.wide ? 48 : (g_m.touch ? 44 : 32);
+        g_m.button = g_m.wide ? 48 : 44;
         g_m.radius = g_m.wide ? 14 : 12;
+        g_m.glyph = &g_cjk20;
+        g_m.rail_w = g_m.wide ? 260 : (g_m.portrait && width < 900 ? 180 : 200);
     }
 }
 
@@ -1024,6 +1011,29 @@ lv_obj_t *make_mark(lv_obj_t *parent)
     return mark;
 }
 
+lv_obj_t *info_badge(lv_obj_t *parent, int size, uint32_t color)
+{
+    lv_obj_t *badge = box(parent);
+    lv_obj_set_size(badge, size, size);
+    lv_obj_set_style_radius(badge, 999, 0);
+    lv_obj_set_style_border_width(badge, 1, 0);
+    lv_obj_set_style_border_color(badge, lv_color_hex(color), 0);
+    lv_obj_set_style_bg_opa(badge, LV_OPA_TRANSP, 0);
+    lv_obj_t *dot = box(badge);
+    lv_obj_set_size(dot, 2, 2);
+    lv_obj_set_style_radius(dot, 1, 0);
+    lv_obj_set_style_bg_color(dot, lv_color_hex(color), 0);
+    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+    lv_obj_align(dot, LV_ALIGN_TOP_MID, 0, size * 22 / 100);
+    lv_obj_t *stem = box(badge);
+    lv_obj_set_size(stem, 2, size * 32 / 100);
+    lv_obj_set_style_radius(stem, 1, 0);
+    lv_obj_set_style_bg_color(stem, lv_color_hex(color), 0);
+    lv_obj_set_style_bg_opa(stem, LV_OPA_COVER, 0);
+    lv_obj_align(stem, LV_ALIGN_CENTER, 0, size * 10 / 100);
+    return badge;
+}
+
 lv_obj_t *circle_button(lv_obj_t *parent, int size)
 {
     lv_obj_t *btn = lv_button_create(parent);
@@ -1126,7 +1136,7 @@ void hover_timer_cb(lv_timer_t *)
     }
     lv_point_t point = {};
     lv_indev_get_point(indev, &point);
-    const bool inside = point.x >= g_m.w - 160 && point.y < g_m.header_h;
+    const bool inside = point.x >= g_m.w - 200 && point.y < g_m.header_h;
     const bool shown = !lv_obj_has_flag(g_win_controls, LV_OBJ_FLAG_HIDDEN);
     if (inside == shown) return;
     if (inside) lv_obj_clear_flag(g_win_controls, LV_OBJ_FLAG_HIDDEN);
@@ -1144,20 +1154,8 @@ void build_window_controls(lv_obj_t *parent, int size)
         lv_obj_t *btn = circle_button(g_win_controls, size);
         lv_obj_set_style_border_width(btn, 1, 0);
         lv_obj_set_style_border_color(btn, lv_color_hex(c_border()), 0);
-        if (close)
-        {
-            lv_obj_t *sym = label(btn, LV_SYMBOL_CLOSE, g_m.symbol, c_text());
-            lv_obj_center(sym);
-        }
-        else
-        {
-            lv_obj_t *bar = box(btn);
-            lv_obj_set_size(bar, size / 2, 2);
-            lv_obj_set_style_bg_color(bar, lv_color_hex(c_text()), 0);
-            lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
-            lv_obj_set_style_radius(bar, 1, 0);
-            lv_obj_center(bar);
-        }
+        lv_obj_t *glyph = label(btn, close ? "×" : "−", g_m.glyph, c_text());
+        lv_obj_center(glyph);
         lv_obj_add_event_cb(btn, [](lv_event_t *) { ldesk_app_request_close(); },
                             LV_EVENT_CLICKED, nullptr);
     };
@@ -1169,9 +1167,10 @@ void build_header()
 {
     g_header = box(g_root);
     lv_obj_set_size(g_header, lv_pct(100), g_m.header_h);
-    lv_obj_set_style_pad_left(g_header, g_m.pad, 0);
-    lv_obj_set_style_pad_right(g_header, g_m.pad, 0);
-    flex_row(g_header, g_m.compact ? 12 : 10);
+    const int header_pad = (g_m.compact && g_m.portrait) ? 10 : g_m.pad;
+    lv_obj_set_style_pad_left(g_header, header_pad, 0);
+    lv_obj_set_style_pad_right(g_header, header_pad, 0);
+    flex_row(g_header, (g_m.compact && g_m.portrait) ? 8 : (g_m.compact ? 12 : 10));
     make_mark(g_header);
     label(g_header, T("terminal.title"), g_m.title, c_text());
     lv_obj_t *spacer = box(g_header);
@@ -1189,12 +1188,12 @@ void build_header()
     lv_obj_set_style_pad_bottom(g_meta, 3, 0);
     lv_obj_set_style_max_width(g_meta, 320, 0);
 
-    lv_obj_t *info = circle_button(g_header, g_m.compact ? 48 : 28);
-    lv_obj_center(label(info, "i", g_m.compact ? g_m.ui : g_m.small, c_text()));
+    lv_obj_t *info = circle_button(g_header, g_m.button);
+    lv_obj_center(info_badge(info, 22, c_text()));
     lv_obj_add_event_cb(info, [](lv_event_t *) { open_about(); },
                         LV_EVENT_CLICKED, nullptr);
 
-    if (g_has_mouse) build_window_controls(g_header, g_m.compact ? 36 : 28);
+    if (g_has_mouse) build_window_controls(g_header, g_m.button);
 }
 
 void build_tabs(lv_obj_t *parent, bool vertical)
@@ -1203,7 +1202,7 @@ void build_tabs(lv_obj_t *parent, bool vertical)
     if (vertical)
     {
         g_sidebar = box(parent);
-        lv_obj_set_size(g_sidebar, g_m.wide ? 260 : 220, lv_pct(100));
+        lv_obj_set_size(g_sidebar, g_m.rail_w, lv_pct(100));
         lv_obj_set_style_bg_color(g_sidebar, lv_color_hex(c_surface()), 0);
         lv_obj_set_style_bg_opa(g_sidebar, LV_OPA_COVER, 0);
         lv_obj_set_style_border_width(g_sidebar, 1, 0);
@@ -1324,7 +1323,7 @@ void build_content(lv_obj_t *parent, bool vertical)
     lv_obj_set_width(g_input, 1);
     lv_textarea_set_one_line(g_input, true);
     lv_obj_set_height(g_input, g_m.compact ? 44 : 30);
-    lv_textarea_set_placeholder_text(g_input, T("terminal.placeholder"));
+    lv_textarea_set_placeholder_text(g_input, (std::string(" ") + T("terminal.placeholder")).c_str());
     lv_obj_set_style_bg_opa(g_input, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(g_input, 0, 0);
     lv_obj_set_style_pad_all(g_input, 0, 0);
@@ -1339,7 +1338,7 @@ void build_content(lv_obj_t *parent, bool vertical)
     lv_obj_set_style_bg_opa(g_input, LV_OPA_COVER, LV_PART_CURSOR);
     lv_obj_add_event_cb(g_input, input_ready, LV_EVENT_READY, nullptr);
     lv_obj_add_event_cb(g_input, input_clicked, LV_EVENT_CLICKED, nullptr);
-    focus_input();
+    if (!g_m.compact) focus_input();
 
     lv_obj_t *kbd_btn = lv_button_create(input_row);
     lv_obj_remove_style_all(kbd_btn);

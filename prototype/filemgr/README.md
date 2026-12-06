@@ -4,19 +4,19 @@ A static, clickable reference for the ldesk file manager. It is a design
 artifact, not the production UI: no build step, no framework, no network
 requests. Open [`index.html`](index.html) in a browser.
 
-The point of this prototype is **physical size and input method**, not a single
-800 × 480 mockup:
+The prototype has exactly **two layout classes**:
 
-- A 3.5″ 800 × 480 panel is ~267 ppi. 16 px text is only ~1.5 mm high, so it
-  uses a phone layout with 28 px names, 84 px rows and 72 px header targets.
-- A 7″ 800 × 600 panel is ~143 ppi. 16 px text is ~2.8 mm high, so it can use
-  a Windows-like sidebar + table. Touch rows grow to 52 px; pointer rows stay
-  at 40 px.
-- A 7″ 1280 × 800 panel is ~216 ppi. The table uses 28 px text, 52 px rows and
-  an extra Type column; preview opens as a centred dialog instead of taking a
-  permanent third column.
+- **small** (physical diagonal < 6″): phone layout — header, full-width list,
+  drawer, full-screen preview and FAB.
+- **default** (physical diagonal ≥ 6″): sidebar + table, centred preview
+  dialog. Wider logical canvases add columns and larger type.
 
-![Physical size comparison](preview/size-comparison.png)
+Orientation, resolution and mouse presence are independent dimensions, not
+layout classes. Both classes can be landscape or portrait, and both can have a
+mouse; a mouse only reveals the top-right `−` / `×` on hover. There are no
+device-size, touch or pointer presets.
+
+![Layout samples](preview/size-comparison.png)
 
 ## Run
 
@@ -29,7 +29,8 @@ Useful URL parameters (they compose):
 
 ```text
 ?solo=1
-?preset=small | pad | desk | wide
+?preset=small | smallPortrait | default | defaultPortrait | defaultLarge
+?mouse=0 | 1           # mouse present; only affects hover controls
 ?theme=dark | light
 ?lang=zh | en
 ?root=0 | 1
@@ -40,66 +41,62 @@ Useful URL parameters (they compose):
 ?file=tide.jpg       # preview selection
 ```
 
-Example: `?solo=1&preset=desk&theme=dark&lang=zh&view=preview&file=tide.jpg`
+Example: `?solo=1&preset=default&mouse=1&theme=dark&lang=zh&view=preview&file=tide.jpg`
 
 The right-hand panel changes the device, theme, language, Root mode, hardware
 keyboard, XDG shortcuts, and the visible screen. **↺** resets.
 
 ## Preview
 
-- [Physical size comparison](preview/size-comparison.png)
-- [3.5″ flow contact sheet](preview/small-flow.png)
-- [7″ flow contact sheet](preview/desk-flow.png)
-- [3.5″ list](preview/small-list-zh-dark.png)
-- [3.5″ more menu, large touch rows](preview/small-more-menu-zh-dark.png)
-- [3.5″ favourites in the drawer](preview/small-favorites-zh-dark.png)
-- [3.5″ create menu](preview/small-create-menu-zh-dark.png)
-- [3.5″ new file](preview/small-newfile-zh-dark.png)
-- [3.5″ places, default /home only](preview/small-places-bottom-zh-dark.png)
-- [3.5″ places, Root mode on](preview/small-root-places-zh-dark.png)
-- [3.5″ image preview](preview/small-preview-zh-dark.png)
-- [3.5″ Root confirmation](preview/small-rootconfirm-zh-dark.png)
-- [3.5″ light theme](preview/small-light-zh.png)
-- [3.5″ English](preview/small-en-dark.png)
-- [7″ touch list](preview/pad-list-zh-dark.png)
-- [7″ pointer list](preview/desk-list-zh-dark.png)
-- [7″ window controls on hover](preview/desk-hover-zh-dark.png)
-- [7″ centred preview dialog](preview/desk-preview-zh-dark.png)
-- [7″ new file, hardware keyboard](preview/desk-newfile-zh-dark.png)
-- [1280 × 800 list](preview/wide-list-zh-dark.png)
-- [1280 × 800 window controls on hover](preview/wide-hover-zh-dark.png)
-- [1280 × 800 centred preview](preview/wide-preview-zh-dark.png)
-- [1280 × 800 Root mode / text preview](preview/wide-root-etc-zh-dark.png)
+- [Layout samples](preview/size-comparison.png)
+- [small flow contact sheet](preview/small-flow.png)
+- [default flow contact sheet](preview/desk-flow.png)
+- [small list](preview/small-list-zh-dark.png)
+- [small more menu, large touch rows](preview/small-more-menu-zh-dark.png)
+- [small favourites in the drawer](preview/small-favorites-zh-dark.png)
+- [small create menu](preview/small-create-menu-zh-dark.png)
+- [small new file](preview/small-newfile-zh-dark.png)
+- [small places, default /home only](preview/small-places-bottom-zh-dark.png)
+- [small places, Root mode on](preview/small-root-places-zh-dark.png)
+- [small image preview](preview/small-preview-zh-dark.png)
+- [small Root confirmation](preview/small-rootconfirm-zh-dark.png)
+- [small light theme](preview/small-light-zh.png)
+- [small English](preview/small-en-dark.png)
+- [default list](preview/pad-list-zh-dark.png)
+- [default list](preview/desk-list-zh-dark.png)
+- [default window controls on hover](preview/desk-hover-zh-dark.png)
+- [default centred preview dialog](preview/desk-preview-zh-dark.png)
+- [default new file, hardware keyboard](preview/desk-newfile-zh-dark.png)
+- [default large list](preview/wide-list-zh-dark.png)
+- [default large window controls on hover](preview/wide-hover-zh-dark.png)
+- [default large centred preview](preview/wide-preview-zh-dark.png)
+- [default large Root mode / text preview](preview/wide-root-etc-zh-dark.png)
 
 ## Presets
 
-| Preset | Canvas | Diagonal | PPI | Layout |
-| --- | --- | --- | --- | --- |
-| `small` | 800 × 480 | 3.5″ | 267 | Phone: header + full-width list + FAB |
-| `pad` | 800 × 600 | 7.0″ | 143 | Desk touch: sidebar + table, 52 px rows |
-| `desk` | 800 × 600 | 7.0″ | 143 | Desk pointer: sidebar + table, 40 px rows |
-| `wide` | 1280 × 800 | 7.0″ | 216 | Sidebar + 4-column table + centred preview dialog |
+| Sample | Canvas | Layout |
+| --- | --- | --- |
+| `small` | 800 × 480 | small, landscape: header + full-width list + FAB |
+| `smallPortrait` | 480 × 800 | small, portrait: same phone layout |
+| `default` | 800 × 600 | default, landscape: sidebar + table, 52 px rows |
+| `defaultPortrait` | 600 × 800 | default, portrait: sidebar + table, narrower header |
+| `defaultLarge` | 1280 × 800 | default, large canvas: 4-column table |
 
-Measured tokens (all values are logical pixels; millimetres use the preset PPI):
-
-| Preset | Body | Row | Main target |
-| --- | --- | --- | --- |
-| `small` | 28 px ≈ 2.7 mm | 84 px ≈ 8.0 mm | 72 px ≈ 6.9 mm |
-| `pad` | 16 px ≈ 2.8 mm | 52 px ≈ 9.2 mm | 44 px ≈ 7.8 mm |
-| `desk` | 16 px ≈ 2.8 mm | 40 px ≈ 7.1 mm | 32 px ≈ 5.7 mm |
-| `wide` | 28 px ≈ 3.3 mm | 52 px ≈ 6.1 mm | 48 px ≈ 5.6 mm |
+The five entries are samples of size/orientation/resolution, not five states.
+`defaultLarge` is the same `default` class with a larger canvas.
 
 Rules:
 
-- **Physical size decides the mode.** `< 5.5″` always uses the phone layout.
-  `≥ 6.5″` uses the desk layout when the canvas is at least 760 × 440. Between
-  5.5″ and 6.5″, the presence of a mouse/keyboard decides.
-- **Input method decides the target size.** Touch keeps 8–9 mm rows; pointer
-  can use 40 px rows. A pointer on a 3.5″ panel does not turn it into a desktop;
-  app-host draws the `−`/`×` controls in the top-right hover strip.
+- **Only physical size selects the class.** `< 6″` is small; `≥ 6″` is
+  default. A mouse or keyboard never changes it.
+- **The mouse only controls chrome.** When present, hovering the top-right
+  reveals the `−`/`×`; without a mouse the same layout stays and gestures work.
+- **Orientation and resolution are independent.** Both classes support
+  portrait/landscape; within a class, wider canvases add columns and larger
+  type instead of creating another state.
 - **When space is tight, drop information, not font size.** The phone list shows
   name + one metadata line. The 800 px desk table shows name, modified, size.
-  The 1280 px table adds Type. The phone preview is full-screen; 7″+ preview is
+  The 1280 px table adds Type. The small preview is full-screen; the default preview is
   a centred dialog with metadata, navigation and keyboard hints.
 - **Places are discovered, not assumed.** The default device only pins `/home`
   and the system root. Removable media appears only when actually mounted;
@@ -136,11 +133,10 @@ at 1280 px it gains a Type column.
 
 ## What is clickable
 
-- Folder rows open; file rows open the preview. On pointer presets, double-click
-  a folder; on touch presets, tap it.
+- Folder rows open; file rows open the preview. With a mouse, double-click a folder; on touch, tap it.
 - Back / forward / up exist in the desk header and use a real history stack.
-- Window `−` / `×` appear in the top-right for pointer presets. Touch presets
-  hide them and use follow-finger gestures: left/right edge drags back,
+- Window `−` / `×` appear in the top-right on hover when a mouse is present;
+  without a mouse they stay hidden and the follow-finger gestures work: left/right edge drags back,
   bottom drags up returns home, and short drags rebound. A vertical drag that
   starts near an edge still scrolls the list.
 - The phone header has back, places and more; the FAB is New. The more menu is
@@ -195,9 +191,8 @@ smaller font tier and a fixed preview width; it is not the final design.
   button is a stub; production needs MIME/application launching.
 - No multi-select, drag-and-drop, sorting, search, grid view, copy/move, or
   real thumbnails yet.
-- Window `−` / `×` are app-host chrome, not file-manager content. The prototype
-  shows them for pointer presets; production should match the Settings
-  top-right hover behaviour.
+- Window `−` / `×` are app-host chrome, not file-manager content. The prototype shows them whenever a mouse is present, on both layout
+  classes; production should match the Settings top-right hover behaviour.
 - The image in the preview is a placeholder wallpaper; production uses
   `ldesk_image_cover()` and the image cache.
 

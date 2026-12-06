@@ -1,11 +1,12 @@
 /**
  * @file    filemgr.cpp
- * @brief   ldesk file manager: physical-size aware phone/desktop layouts
+ * @brief   ldesk file manager: small/default layouts
  *
  * The layout follows the reviewed prototype in prototype/filemgr:
- *   - 3.5" / <5.5": phone layout, full-width list, drawer, full-screen preview
- *   - 7" / pointer: sidebar + table, compact rows, centred preview dialog
- *   - wide / >=1000px: sidebar + 4-column table, centred preview dialog
+ *   - <6": phone layout, full-width list, drawer, full-screen preview
+ *   - >=6": sidebar + table, centred preview dialog; >=1000px adds a column
+ * Pointer/keyboard presence never changes the layout; only the top-right
+ * window controls appear on mouse hover.
  * Places are discovered (home, XDG dirs, mounts), never hard-coded. Favourites
  * live below the fixed places and persist in ldesk settings.
  */
@@ -15,6 +16,7 @@
 #include <ldesk/font.h>
 #include <ldesk/i18n.h>
 #include <ldesk/image.h>
+#include <ldesk/layout.h>
 #include <ldesk/settings.h>
 #include <ldesk/swipe_gesture.h>
 #include <ldesk/theme.h>
@@ -147,7 +149,6 @@ struct Metrics
     bool compact = false;
     bool wide = false;
     bool portrait = false;
-    bool touch = true;
     bool has_mouse = false;
     bool has_keyboard = false;
     bool show_type = false;
@@ -456,11 +457,17 @@ lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font, uint3
     return obj;
 }
 
-lv_obj_t *tinted_icon(lv_obj_t *parent, const lv_image_dsc_t *src, uint32_t color)
+lv_obj_t *tinted_icon(lv_obj_t *parent, const lv_image_dsc_t *src,
+                      uint32_t color, int size)
 {
     lv_obj_t *img = lv_image_create(parent);
     lv_image_set_src(img, src);
-    lv_obj_set_size(img, src->header.w, src->header.h);
+    lv_obj_set_size(img, size, size);
+    lv_image_set_inner_align(img, LV_IMAGE_ALIGN_CENTER);
+    if (src->header.w > 0 && src->header.w != size)
+    {
+        lv_image_set_scale(img, size * 256 / src->header.w);
+    }
     lv_obj_set_style_image_recolor(img, lv_color_hex(color), 0);
     lv_obj_set_style_image_recolor_opa(img, LV_OPA_COVER, 0);
     return img;
@@ -553,17 +560,17 @@ void build_empty_state(lv_obj_t *parent)
 
 lv_obj_t *icon_home(lv_obj_t *parent, uint32_t color, int size)
 {
-    return tinted_icon(parent, size >= 24 ? &fm_home_28 : &fm_home_19, color);
+    return tinted_icon(parent, size >= 24 ? &fm_home_28 : &fm_home_19, color, size);
 }
 
 lv_obj_t *icon_download(lv_obj_t *parent, uint32_t color, int size)
 {
-    return tinted_icon(parent, size >= 24 ? &fm_download_28 : &fm_download_19, color);
+    return tinted_icon(parent, size >= 24 ? &fm_download_28 : &fm_download_19, color, size);
 }
 
 lv_obj_t *icon_drive(lv_obj_t *parent, uint32_t color, int size)
 {
-    return tinted_icon(parent, size >= 24 ? &fm_drive_28 : &fm_drive_19, color);
+    return tinted_icon(parent, size >= 24 ? &fm_drive_28 : &fm_drive_19, color, size);
 }
 
 lv_obj_t *icon_folder(lv_obj_t *parent, uint32_t color, int size)
@@ -572,7 +579,7 @@ lv_obj_t *icon_folder(lv_obj_t *parent, uint32_t color, int size)
         : size <= 27 ? &fm_folder_26
         : size <= 29 ? &fm_folder_28
         : size <= 35 ? &fm_folder_34 : &fm_folder_36;
-    return tinted_icon(parent, src, color);
+    return tinted_icon(parent, src, color, size);
 }
 
 lv_obj_t *icon_file(lv_obj_t *parent, uint32_t color, int size, Kind kind)
@@ -593,7 +600,7 @@ lv_obj_t *icon_file(lv_obj_t *parent, uint32_t color, int size, Kind kind)
             : size <= 27 ? &fm_file_26
             : size <= 29 ? &fm_file_28
             : size <= 35 ? &fm_file_34 : &fm_file_36;
-    return tinted_icon(parent, src, color);
+    return tinted_icon(parent, src, color, size);
 }
 
 lv_obj_t *icon_chevron(lv_obj_t *parent, uint32_t color, int size, bool left)
@@ -607,22 +614,22 @@ lv_obj_t *icon_chevron(lv_obj_t *parent, uint32_t color, int size, bool left)
         src = size <= 16 ? &fm_chevronRight_16
             : size <= 18 ? &fm_chevronRight_18
             : size <= 22 ? &fm_chevronRight_22 : &fm_chevronRight_30;
-    return tinted_icon(parent, src, color);
+    return tinted_icon(parent, src, color, size);
 }
 
 lv_obj_t *icon_menu(lv_obj_t *parent, uint32_t color, int size)
 {
-    return tinted_icon(parent, &fm_menu_30, color);
+    return tinted_icon(parent, &fm_menu_30, color, size);
 }
 
 lv_obj_t *icon_info(lv_obj_t *parent, uint32_t color, int size)
 {
-    return tinted_icon(parent, &fm_info_30, color);
+    return tinted_icon(parent, &fm_info_30, color, size);
 }
 
 lv_obj_t *icon_more(lv_obj_t *parent, uint32_t color, int size)
 {
-    return tinted_icon(parent, &fm_more_30, color);
+    return tinted_icon(parent, &fm_more_30, color, size);
 }
 
 lv_obj_t *icon_close(lv_obj_t *parent, uint32_t color, int size)
@@ -630,52 +637,52 @@ lv_obj_t *icon_close(lv_obj_t *parent, uint32_t color, int size)
     const lv_image_dsc_t *src = size <= 12 ? &fm_close_11
         : size <= 16 ? &fm_close_14
         : size <= 20 ? &fm_close_19 : &fm_close_24;
-    return tinted_icon(parent, src, color);
+    return tinted_icon(parent, src, color, size);
 }
 
 lv_obj_t *icon_plus(lv_obj_t *parent, uint32_t color, int size)
 {
-    return tinted_icon(parent, size >= 32 ? &fm_plus_34 : &fm_plus_30, color);
+    return tinted_icon(parent, size >= 32 ? &fm_plus_34 : &fm_plus_30, color, size);
 }
 
 lv_obj_t *icon_sort(lv_obj_t *parent, uint32_t color, int size)
 {
-    return tinted_icon(parent, size >= 26 ? &fm_sort_28 : &fm_sort_22, color);
+    return tinted_icon(parent, size >= 26 ? &fm_sort_28 : &fm_sort_22, color, size);
 }
 
 lv_obj_t *icon_eye(lv_obj_t *parent, uint32_t color, int size)
 {
-    return tinted_icon(parent, size >= 26 ? &fm_eye_28 : &fm_eye_22, color);
+    return tinted_icon(parent, size >= 26 ? &fm_eye_28 : &fm_eye_22, color, size);
 }
 
 lv_obj_t *icon_copy(lv_obj_t *parent, uint32_t color, int size)
 {
-    return tinted_icon(parent, size >= 26 ? &fm_copy_28 : &fm_copy_22, color);
+    return tinted_icon(parent, size >= 26 ? &fm_copy_28 : &fm_copy_22, color, size);
 }
 
 lv_obj_t *icon_edit(lv_obj_t *parent, uint32_t color, int size)
 {
-    return tinted_icon(parent, size >= 26 ? &fm_pencil_28 : &fm_pencil_22, color);
+    return tinted_icon(parent, size >= 26 ? &fm_pencil_28 : &fm_pencil_22, color, size);
 }
 
 lv_obj_t *icon_trash(lv_obj_t *parent, uint32_t color, int size)
 {
-    return tinted_icon(parent, size >= 26 ? &fm_trash_28 : &fm_trash_22, color);
+    return tinted_icon(parent, size >= 26 ? &fm_trash_28 : &fm_trash_22, color, size);
 }
 
 lv_obj_t *icon_folder_plus(lv_obj_t *parent, uint32_t color, int size)
 {
-    return tinted_icon(parent, size >= 26 ? &fm_folderPlus_28 : &fm_folderPlus_22, color);
+    return tinted_icon(parent, size >= 26 ? &fm_folderPlus_28 : &fm_folderPlus_22, color, size);
 }
 
 lv_obj_t *icon_file_plus(lv_obj_t *parent, uint32_t color, int size)
 {
-    return tinted_icon(parent, size >= 26 ? &fm_filePlus_28 : &fm_filePlus_22, color);
+    return tinted_icon(parent, size >= 26 ? &fm_filePlus_28 : &fm_filePlus_22, color, size);
 }
 
 lv_obj_t *icon_arrow_up(lv_obj_t *parent, uint32_t color, int size)
 {
-    return tinted_icon(parent, &fm_arrowUp_30, color);
+    return tinted_icon(parent, &fm_arrowUp_30, color, size);
 }
 
 lv_obj_t *icon_refresh(lv_obj_t *parent, uint32_t color, int size)
@@ -683,17 +690,17 @@ lv_obj_t *icon_refresh(lv_obj_t *parent, uint32_t color, int size)
     const lv_image_dsc_t *src = size >= 30 ? &fm_refresh_30
         : size >= 26 ? &fm_refresh_28
         : size >= 21 ? &fm_refresh_22 : &fm_refresh_19;
-    return tinted_icon(parent, src, color);
+    return tinted_icon(parent, src, color, size);
 }
 
 lv_obj_t *icon_root(lv_obj_t *parent, uint32_t color, int size)
 {
-    return tinted_icon(parent, size >= 24 ? &fm_root_28 : &fm_root_19, color);
+    return tinted_icon(parent, size >= 24 ? &fm_root_28 : &fm_root_19, color, size);
 }
 
 lv_obj_t *icon_lock(lv_obj_t *parent, uint32_t color, int size)
 {
-    return tinted_icon(parent, size >= 18 ? &fm_lock_19 : &fm_lock_15, color);
+    return tinted_icon(parent, size >= 18 ? &fm_lock_19 : &fm_lock_15, color, size);
 }
 
 lv_obj_t *icon_star(lv_obj_t *parent, uint32_t color, int size, bool filled)
@@ -701,7 +708,7 @@ lv_obj_t *icon_star(lv_obj_t *parent, uint32_t color, int size, bool filled)
     const lv_image_dsc_t *src = filled
         ? (size >= 24 ? &fm_starFilled_28 : &fm_starFilled_19)
         : (size >= 24 ? &fm_star_28 : &fm_star_19);
-    return tinted_icon(parent, src, color);
+    return tinted_icon(parent, src, color, size);
 }
 
 lv_obj_t *place_icon(lv_obj_t *parent, Kind kind, uint32_t color, int size)
@@ -858,35 +865,28 @@ void init_metrics(int width, int height)
     g.m.has_mouse = env_flag("LDESK_HAS_MOUSE");
     g.m.has_keyboard = env_flag("LDESK_HAS_KEYBOARD");
 
-    const char *diag_env = getenv("LDESK_DISPLAY_DIAGONAL_IN");
-    const double diagonal = diag_env != nullptr ? atof(diag_env) : 0.0;
-    const bool small_panel = diagonal > 0.0 && diagonal < 5.5;
-    const bool large_panel = diagonal >= 6.5;
-    const bool portrait = height > width;
-    const bool pointer = g.m.has_mouse || g.m.has_keyboard;
-    const bool desktop_fits = width >= 760 && height >= 440;
-    const bool large_canvas = (long)width * height >= 800 * 600;
-    bool desktop = desktop_fits && !small_panel &&
-                   (large_panel || pointer || (diagonal <= 0.0 && large_canvas));
-    if (diagonal <= 0.0 && !pointer && !large_canvas) desktop = false;
-    /* A portrait tablet reads better as a single-column list than as a
-       squeezed sidebar + table. */
-    if (portrait && width < 1000) desktop = false;
-
-    const double ppi = diagonal > 0.0
-        ? std::sqrt((double)width * width + (double)height * height) / diagonal
-        : 143.0;
-    int tier = 0;
-    if (ppi >= 200.0) tier = 2;
-    else if (ppi >= 170.0) tier = 1;
-    pick_fonts(tier);
-
-    g.m.compact = !desktop;
+    const ldesk::ScreenLayout layout = ldesk::screen_layout(width, height);
+    g.m.compact = layout.small;
+    g.m.portrait = layout.portrait;
     g.m.wide = !g.m.compact && width >= 1000;
-    g.m.portrait = portrait;
-    g.m.touch = !pointer;
+
+    /* Font density follows the logical resolution; input devices do not
+       change the layout. */
+    const int tier = g.m.compact ? 2 : width >= 1200 ? 2 : width >= 1000 ? 1 : 0;
+    pick_fonts(tier);
+    if (g.m.compact || g.m.wide)
+    {
+        g.m.ui = &g_cjk20;
+        g.m.title = &g_cjk28;
+        g.m.small = &g_cjk16;
+        g.m.mono = &g_mono20;
+        g.m.keyboard = &lv_font_montserrat_20;
+        g.m.symbol = &lv_font_montserrat_20;
+        g.m.small_px = 16;
+    }
+
     g.m.show_type = g.m.wide;
-    if (!g.m.compact && g.m.touch && g.m.small_px < 20)
+    if (!g.m.compact && g.m.small_px < 20)
         g.m.keyboard = &lv_font_montserrat_20;
 
     if (g.m.compact)
@@ -894,7 +894,7 @@ void init_metrics(int width, int height)
         g.m.header_h = 84;
         g.m.row_h = 84;
         g.m.icon = 34;
-        g.m.button = 72;
+        g.m.button = 48;
         g.m.pad = 14;
         g.m.radius = 16;
         g.m.place_h = 64;
@@ -904,13 +904,13 @@ void init_metrics(int width, int height)
     else
     {
         g.m.header_h = g.m.wide ? 64 : 56;
-        g.m.row_h = g.m.wide ? 52 : (g.m.touch ? 52 : 40);
-        g.m.icon = g.m.wide ? 36 : (g.m.touch ? 26 : 21);
-        g.m.button = g.m.wide ? 48 : (g.m.touch ? 44 : 32);
+        g.m.row_h = 52;
+        g.m.icon = g.m.wide ? 36 : 26;
+        g.m.button = g.m.wide ? 48 : 44;
         g.m.pad = g.m.wide ? 24 : 20;
         g.m.radius = g.m.wide ? 14 : 12;
-        g.m.sidebar_w = g.m.wide ? 280 : 212;
-        g.m.place_h = g.m.wide ? 60 : (g.m.touch ? 48 : 44);
+        g.m.sidebar_w = g.m.wide ? 260 : 200;
+        g.m.place_h = g.m.wide ? 60 : 48;
         g.m.table_head = g.m.wide ? 40 : 28;
     }
 }
@@ -919,7 +919,7 @@ void init_metrics(int width, int height)
 
 int header_icon_px(int button)
 {
-    return std::max(14, button * 42 / 100);
+    return std::max(14, button * 46 / 100);
 }
 
 std::string resolve_home()
@@ -1565,9 +1565,10 @@ void build_compact_header()
 {
     g_header = box(g_root);
     lv_obj_set_size(g_header, lv_pct(100), g.m.header_h);
-    lv_obj_set_style_pad_left(g_header, g.m.pad, 0);
+    const bool portrait = g.m.portrait;
+    lv_obj_set_style_pad_left(g_header, portrait ? 10 : g.m.pad, 0);
     lv_obj_set_style_pad_right(g_header, 0, 0);
-    flex_row(g_header, 10);
+    flex_row(g_header, portrait ? 6 : 10);
 
     lv_obj_t *back = circle_button(g_header, g.m.button, false);
     lv_obj_t *back_icon = icon_chevron(back, c_text(), header_icon_px(g.m.button), true);
@@ -1604,25 +1605,26 @@ void build_compact_header()
     flex_row(g_head_right, 6);
 
     lv_obj_t *places = circle_button(g_head_right, g.m.button, false);
-    lv_obj_center(icon_menu(places, c_text(), g.m.button * 42 / 100));
+    lv_obj_center(icon_menu(places, c_text(), g.m.button * 46 / 100));
     lv_obj_add_event_cb(places, [](lv_event_t *) { open_places_drawer(); }, LV_EVENT_CLICKED, nullptr);
 
     info_button(g_head_right, g.m.button);
 
     lv_obj_t *more = circle_button(g_head_right, g.m.button, false);
-    lv_obj_center(icon_more(more, c_text(), g.m.button * 42 / 100));
+    lv_obj_center(icon_more(more, c_text(), g.m.button * 46 / 100));
     lv_obj_add_event_cb(more, [](lv_event_t *) { open_more_menu(); }, LV_EVENT_CLICKED, nullptr);
 
-    if (g.m.has_mouse) build_window_controls(g_head_right, 28);
+    if (g.m.has_mouse) build_window_controls(g_head_right, g.m.compact ? 48 : 28);
 }
 
 void build_desktop_header()
 {
+    const bool narrow = g.m.w - g.m.sidebar_w < 500;
     g_header = box(g_main);
     lv_obj_set_size(g_header, lv_pct(100), g.m.header_h);
-    lv_obj_set_style_pad_left(g_header, g.m.pad, 0);
-    lv_obj_set_style_pad_right(g_header, 0, 0);
-    flex_row(g_header, g.m.wide ? 10 : 8);
+    lv_obj_set_style_pad_left(g_header, narrow ? 10 : g.m.pad, 0);
+    lv_obj_set_style_pad_right(g_header, narrow ? 0 : 0, 0);
+    flex_row(g_header, narrow ? 6 : (g.m.wide ? 10 : 8));
 
     g_back_btn = circle_button(g_header, g.m.button, false);
     lv_obj_center(icon_chevron(g_back_btn, c_text(), header_icon_px(g.m.button), true));
@@ -1630,6 +1632,7 @@ void build_desktop_header()
 
     g_forward_btn = circle_button(g_header, g.m.button, false);
     lv_obj_center(icon_chevron(g_forward_btn, c_text(), header_icon_px(g.m.button), false));
+    if (narrow) lv_obj_add_flag(g_forward_btn, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_event_cb(g_forward_btn, [](lv_event_t *) { history_forward(); }, LV_EVENT_CLICKED, nullptr);
 
     g_up_btn = circle_button(g_header, g.m.button, false);
@@ -1659,34 +1662,37 @@ void build_desktop_header()
     lv_obj_set_style_pad_right(g_head_right, g.m.pad, 0);
     flex_row(g_head_right, 6);
 
-    g_count = label(g_head_right, "", g.m.small, c_dim());
-    lv_obj_set_style_pad_left(g_count, 9, 0);
-    lv_obj_set_style_pad_right(g_count, 9, 0);
-    lv_obj_set_style_pad_top(g_count, 3, 0);
-    lv_obj_set_style_pad_bottom(g_count, 3, 0);
-    lv_obj_set_style_border_width(g_count, 1, 0);
-    lv_obj_set_style_border_color(g_count, lv_color_hex(c_border()), 0);
-    lv_obj_set_style_radius(g_count, 999, 0);
+    if (!narrow)
+    {
+        g_count = label(g_head_right, "", g.m.small, c_dim());
+        lv_obj_set_style_pad_left(g_count, 9, 0);
+        lv_obj_set_style_pad_right(g_count, 9, 0);
+        lv_obj_set_style_pad_top(g_count, 3, 0);
+        lv_obj_set_style_pad_bottom(g_count, 3, 0);
+        lv_obj_set_style_border_width(g_count, 1, 0);
+        lv_obj_set_style_border_color(g_count, lv_color_hex(c_border()), 0);
+        lv_obj_set_style_radius(g_count, 999, 0);
 
-    lv_obj_t *refresh = circle_button(g_head_right, g.m.button, false);
-    lv_obj_center(icon_refresh(refresh, c_text(), header_icon_px(g.m.button)));
-    lv_obj_add_event_cb(refresh, [](lv_event_t *) {
-        load_entries();
-        rebuild_ui(true);
-        toast(T("filemgr.refresh"));
-    }, LV_EVENT_CLICKED, nullptr);
+        lv_obj_t *refresh = circle_button(g_head_right, g.m.button, false);
+        lv_obj_center(icon_refresh(refresh, c_text(), header_icon_px(g.m.button)));
+        lv_obj_add_event_cb(refresh, [](lv_event_t *) {
+            load_entries();
+            rebuild_ui(true);
+            toast(T("filemgr.refresh"));
+        }, LV_EVENT_CLICKED, nullptr);
+    }
 
     lv_obj_t *add = circle_button(g_head_right, g.m.button, false);
-    lv_obj_center(icon_plus(add, c_accent(), g.m.button * 42 / 100));
+    lv_obj_center(icon_plus(add, c_accent(), g.m.button * 46 / 100));
     lv_obj_add_event_cb(add, [](lv_event_t *) { open_create_menu(); }, LV_EVENT_CLICKED, nullptr);
 
-    info_button(g_head_right, g.m.button);
+    if (!narrow) info_button(g_head_right, g.m.button);
 
     lv_obj_t *more = circle_button(g_head_right, g.m.button, false);
-    lv_obj_center(icon_more(more, c_text(), g.m.button * 42 / 100));
+    lv_obj_center(icon_more(more, c_text(), g.m.button * 46 / 100));
     lv_obj_add_event_cb(more, [](lv_event_t *) { open_more_menu(); }, LV_EVENT_CLICKED, nullptr);
 
-    if (g.m.has_mouse) build_window_controls(g_head_right, g.m.wide ? 40 : 28);
+    if (g.m.has_mouse) build_window_controls(g_head_right, g.m.button);
 }
 
 void build_compact_content()
@@ -2255,7 +2261,7 @@ void hover_timer_cb(lv_timer_t *)
     }
     lv_point_t point = {};
     lv_indev_get_point(indev, &point);
-    const bool inside = point.x >= g.m.w - 150 && point.y < g.m.header_h;
+    const bool inside = point.x >= g.m.w - 200 && point.y < g.m.header_h;
     const bool shown = !lv_obj_has_flag(g_win_controls, LV_OBJ_FLAG_HIDDEN);
     if (inside == shown) return;
     if (inside) lv_obj_clear_flag(g_win_controls, LV_OBJ_FLAG_HIDDEN);
@@ -2275,7 +2281,7 @@ void build_window_controls(lv_obj_t *parent, int size)
         lv_obj_set_style_border_color(btn, lv_color_hex(c_border()), 0);
         if (close)
         {
-            lv_obj_center(icon_close(btn, c_text(), size * 42 / 100));
+            lv_obj_center(icon_close(btn, c_text(), size * 46 / 100));
         }
         else
         {
@@ -2596,7 +2602,7 @@ void open_preview(const std::string &name)
         lv_obj_set_width(title, 1);
         lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
         lv_obj_t *more = circle_button(head, g.m.button, false);
-        lv_obj_center(icon_more(more, c_text(), g.m.button * 42 / 100));
+        lv_obj_center(icon_more(more, c_text(), g.m.button * 46 / 100));
         lv_obj_add_event_cb(more, [](lv_event_t *) { open_preview_menu(); }, LV_EVENT_CLICKED, nullptr);
 
         lv_obj_t *body = lv_obj_create(page);
@@ -2705,7 +2711,8 @@ void open_preview(const std::string &name)
     lv_obj_set_style_border_side(foot, LV_BORDER_SIDE_TOP, 0);
     lv_obj_set_style_border_color(foot, lv_color_hex(c_border()), 0);
     flex_row(foot, 10);
-    lv_obj_t *hint = label(foot, g.m.touch ? T("filemgr.previewHintTouch") : T("filemgr.previewHint"),
+    lv_obj_t *hint = label(foot, g.m.has_keyboard ? T("filemgr.previewHint")
+                                                  : T("filemgr.previewHintTouch"),
                            g.m.small, c_dim());
     lv_obj_set_flex_grow(hint, 1);
     lv_obj_set_width(hint, 1);
@@ -2920,7 +2927,7 @@ void open_menu(const std::vector<MenuItem> &items, bool above_preview, const cha
     close_menu_overlay();
     if (!above_preview) close_overlay();
 
-    lv_obj_t *overlay = overlay_root(g.m.compact || g.m.touch);
+    lv_obj_t *overlay = overlay_root(g.m.compact);
     if (above_preview)
     {
         g_menu_overlay = overlay;
@@ -2934,7 +2941,7 @@ void open_menu(const std::vector<MenuItem> &items, bool above_preview, const cha
         lv_obj_add_event_cb(overlay, close_overlay_cb, LV_EVENT_CLICKED, nullptr);
     }
 
-    const bool touch_sheet = g.m.compact || g.m.touch;
+    const bool touch_sheet = g.m.compact;
     if (touch_sheet)
     {
         lv_obj_t *sheet = lv_obj_create(overlay);

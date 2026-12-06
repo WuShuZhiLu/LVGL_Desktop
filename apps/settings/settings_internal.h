@@ -41,16 +41,16 @@ constexpr int kPagePadX = 24;
 constexpr int kPagePadY = 18;
 constexpr int kPagePadBottom = 20;
 constexpr int kPageGap = 12;
-/* Compact (3.5") layout is the prototype metrics scaled by 1.2. */
-constexpr float kCompactScale = 1.2f;
+/* Compact (small) layout uses the prototype metrics directly. */
+constexpr float kCompactScale = 1.0f;
 constexpr int compact_px(int px)
 {
     return (int)(px * kCompactScale + 0.5f);
 }
-constexpr int kCompactHeaderH = compact_px(64);
-constexpr int kCompactPadX = compact_px(14);
-constexpr int kCompactPadY = compact_px(12);
-constexpr int kCompactPadBottom = compact_px(18);
+constexpr int kCompactHeaderH = 84;
+constexpr int kCompactPadX = 17;
+constexpr int kCompactPadY = 14;
+constexpr int kCompactPadBottom = 22;
 
 enum class Page
 {
@@ -171,7 +171,6 @@ struct App
     bool compact_home = true;                   ///< 紧凑布局停在分类入口页
     bool portrait = false;                      ///< 逻辑画布为竖屏(height > width)
     bool wide = false;                          ///< 7" 宽屏 / 1280x800
-    bool dense = false;                         ///< 7" 键鼠,较紧凑的桌面布局
     int sidebar_w = kSidebarW;
     int header_h = kHeaderH;
     int page_pad_x = kPagePadX;

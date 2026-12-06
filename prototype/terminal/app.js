@@ -1,29 +1,36 @@
 /* ldesk terminal prototype — static, no framework, no network. */
 
+/* Only two layout classes. The extra entries are orientation and
+   resolution samples, not additional classes. */
 const PRESETS = {
-  portrait: {
-    w: 480, h: 800, name: "DSI-1 · 480 × 800 · 0°",
-    logical: "logical 480 × 800 · 3.5″",
+  smallPortrait: {
+    w: 480, h: 800, mode: "compact", orientation: "portrait",
+    name: "small · 480 × 800",
+    logical: "small · logical 480 × 800",
     metric: "28 px 标题 · 20 px 等宽 · 72 px 目标 · 64 px 输入行 · 200 px 键盘"
   },
   small: {
-    w: 800, h: 480, name: "DSI-1 · 480 × 800 · 90°",
-    logical: "logical 800 × 480 · 3.5″",
+    w: 800, h: 480, mode: "compact", orientation: "landscape",
+    name: "small · 800 × 480",
+    logical: "small · logical 800 × 480",
     metric: "28 px 标题 · 20 px 等宽 · 72 px 目标 · 64 px 输入行 · 200 px 键盘"
   },
-  pad: {
-    w: 800, h: 600, name: "DSI-1 · 800 × 600 · 0°",
-    logical: "logical 800 × 600 · 7.0″",
-    metric: "16 px 正文 · 14 px 等宽 · 44 px 目标 · 52 px 输入行"
+  default: {
+    w: 800, h: 600, mode: "default", orientation: "landscape",
+    name: "default · 800 × 600",
+    logical: "default · logical 800 × 600",
+    metric: "16 px 正文 · 14 px 等宽 · 44 px 控制 · 52 px 输入行"
   },
-  desk: {
-    w: 800, h: 600, name: "DSI-1 · 800 × 600 · 0°",
-    logical: "logical 800 × 600 · 7.0″ · pointer",
-    metric: "16 px 正文 · 14 px 等宽 · 32 px 控制 · 46 px 输入行"
+  defaultPortrait: {
+    w: 600, h: 800, mode: "default", orientation: "portrait",
+    name: "default · 600 × 800",
+    logical: "default · logical 600 × 800",
+    metric: "16 px 正文 · 14 px 等宽 · 44 px 控制 · 52 px 输入行"
   },
-  wide: {
-    w: 1280, h: 800, name: "HDMI-A-1 · 1280 × 800 · 0°",
-    logical: "logical 1280 × 800 · 7.0″ · pointer",
+  defaultLarge: {
+    w: 1280, h: 800, mode: "default", orientation: "landscape",
+    name: "default · 1280 × 800",
+    logical: "default · logical 1280 × 800",
     metric: "28 px 标题 · 20 px 等宽 · 48 px 控制 · 56 px 输入行"
   }
 };
@@ -45,6 +52,7 @@ const TEXT = {
 
 const state = {
   preset: "small",
+  mouse: true,
   theme: "dark",
   lang: "zh",
   active: 0,
@@ -76,6 +84,12 @@ function newTab() {
 function tabName(index) {
   return `${t("tab")} ${index + 1}`;
 }
+
+const HEADER_ICONS = {
+  info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v6"/><circle cx="12" cy="7.8" r="1" fill="currentColor" stroke="none"/></svg>',
+  minus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 12h12"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>',
+};
 
 function activeTab() {
   return state.tabs[state.active];
@@ -185,7 +199,7 @@ function aboutMarkup() {
 
 function termMarkup() {
   const tab = activeTab();
-  const pointer = state.preset === "desk" || state.preset === "wide";
+  const pointer = state.mouse;
   const keyword = state.keyboard ? t("hide") : t("keyboard");
   return `
     <div class="term">
@@ -193,10 +207,10 @@ function termMarkup() {
         <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         <h1 class="term-title">${escapeHTML(t("title"))}</h1>
         <span class="meta">${escapeHTML(metaText())}</span>
-        <button type="button" class="info-btn" data-action="about" aria-label="${escapeHTML(t("about"))}">i</button>
+        <button type="button" class="info-btn" data-action="about" aria-label="${escapeHTML(t("about"))}">${HEADER_ICONS.info}</button>
         <div class="win-controls" ${pointer ? "" : "hidden"}>
-          <button type="button" data-action="min" aria-label="minimize">−</button>
-          <button type="button" data-action="close" aria-label="close">×</button>
+          <button type="button" data-action="min" aria-label="minimize">${HEADER_ICONS.minus}</button>
+          <button type="button" data-action="close" aria-label="close">${HEADER_ICONS.close}</button>
         </div>
       </header>
       <div class="tabs">${tabsMarkup()}</div>
@@ -221,12 +235,14 @@ function termMarkup() {
 function render() {
   screen.dataset.preset = state.preset;
   const p = PRESETS[state.preset];
+  screen.dataset.mode = p.mode || "compact";
   screen.dataset.orientation = p.orientation || (p.h > p.w ? "portrait" : "landscape");
   screen.dataset.theme = state.theme;
   screen.dataset.lang = state.lang;
-  screen.dataset.pointer = (state.preset === "desk" || state.preset === "wide") ? "1" : "0";
+  screen.dataset.mouse = state.mouse ? "1" : "0";
+  screen.dataset.pointer = state.mouse ? "1" : "0";
   screen.classList.toggle("kbd-open", state.keyboard);
-  screen.classList.toggle("tabs-hidden", state.keyboard && state.preset === "small");
+  screen.classList.toggle("tabs-hidden", state.keyboard && p.mode === "compact");
   screen.innerHTML = termMarkup();
 
   const transcript = document.getElementById("transcript");
@@ -242,7 +258,7 @@ function render() {
       }
     });
     input.addEventListener("focus", () => {
-      if (state.preset !== "desk" && state.preset !== "wide") setKeyboard(true);
+      if (PRESETS[state.preset].mode === "compact") setKeyboard(true);
     });
   }
   applyScale();
@@ -369,16 +385,27 @@ function syncControls() {
   });
   const toggle = document.getElementById("kbdToggle");
   if (toggle) toggle.checked = state.keyboard;
+  const mouseToggle = document.getElementById("mouseToggle");
+  if (mouseToggle) mouseToggle.checked = state.mouse;
   const preset = PRESETS[state.preset];
   document.getElementById("sizeChip").textContent = `${preset.w} × ${preset.h}`;
   document.getElementById("deviceName").textContent = preset.name;
   document.getElementById("deviceLogical").textContent = preset.logical;
-  document.getElementById("metricLine").textContent = preset.metric;
-  document.getElementById("soloLink").href = `?solo=1&preset=${state.preset}&theme=${state.theme}&lang=${state.lang}`;
+  const tokens = {
+    small: { font: 20, btn: 48, side: 0 },
+    smallPortrait: { font: 20, btn: 48, side: 0 },
+    default: { font: 16, btn: 44, side: 200 },
+    defaultPortrait: { font: 16, btn: 44, side: 200 },
+    defaultLarge: { font: 20, btn: 48, side: 260 }
+  }[state.preset];
+  document.getElementById("metricLine").textContent =
+    `${preset.name} · 正文 ${tokens.font}px · 主按钮 ${tokens.btn}px · 侧栏 ${tokens.side}px · ${state.mouse ? "鼠标" : "触摸"}`;
+  document.getElementById("soloLink").href = `?solo=1&preset=${state.preset}&mouse=${state.mouse ? "1" : "0"}&theme=${state.theme}&lang=${state.lang}`;
 }
 
 function reset() {
   state.preset = "small";
+  state.mouse = true;
   state.theme = "dark";
   state.lang = "zh";
   state.active = 0;
@@ -420,7 +447,7 @@ screen.addEventListener("click", (event) => {
     return;
   }
   if (event.target.id === "cmd") {
-    if (state.preset === "small" || state.preset === "pad") setKeyboard(true);
+    if (PRESETS[state.preset].mode === "compact") setKeyboard(true);
   }
 });
 
@@ -455,7 +482,7 @@ document.getElementById("presetOptions").addEventListener("click", (event) => {
   const button = event.target.closest("button[data-preset]");
   if (!button) return;
   state.preset = button.dataset.preset;
-  if (state.preset === "desk" || state.preset === "wide") state.keyboard = false;
+  if (PRESETS[state.preset].mode !== "compact") state.keyboard = false;
   syncControls();
   render();
 });
@@ -486,12 +513,19 @@ document.getElementById("kbdToggle").addEventListener("change", (event) => {
   setKeyboard(event.target.checked);
 });
 
+document.getElementById("mouseToggle").addEventListener("change", (event) => {
+  state.mouse = event.target.checked;
+  syncControls();
+  render();
+});
+
 document.getElementById("resetBtn").addEventListener("click", reset);
 window.addEventListener("resize", applyScale);
 
 const params = new URLSearchParams(location.search);
 if (params.get("solo") === "1") document.body.classList.add("solo");
 if (params.get("preset") && PRESETS[params.get("preset")]) state.preset = params.get("preset");
+state.mouse = params.get("mouse") !== "0";
 if (params.get("theme") === "light" || params.get("theme") === "dark") state.theme = params.get("theme");
 if (params.get("lang") === "en" || params.get("lang") === "zh") state.lang = params.get("lang");
 

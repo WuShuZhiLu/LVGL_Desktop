@@ -4,17 +4,17 @@ A static, clickable reference for the ldesk terminal. It is a design artifact,
 not the production UI: no build step, no framework, no network requests. Open
 [`index.html`](index.html) in a browser.
 
-The point is **physical size and input method**, not a single 800 × 480 mockup:
+The prototype has exactly **two layout classes**:
 
-- 3.5″ 800 × 480 is ~267 ppi. 14 px text is ~1.3 mm high, so the phone layout
-  uses 28 px titles, 20 px monospace output, 64 px input rows and a 200 px
-  on-screen keyboard.
-- 7″ 800 × 600 is ~143 ppi. A 14–16 px UI is readable; the keyboard stays at
-  210 px and the tab bar stays visible.
-- 7″ 1280 × 800 is ~216 ppi. The wide layout uses 20 px output, a 56 px input
-  row and the same hover window controls as Settings/Filemgr.
+- **small** (< 6″ diagonal): phone layout, 28 px title, 20 px monospace
+  output, 64 px input row and a 200 px on-screen keyboard;
+- **default** (≥ 6″): sidebar session rail + terminal card, 16 px UI / 14 px
+  monospace at 800 × 600, larger type and a 260 px rail on wide canvases.
 
-![Physical size comparison](preview/size-comparison.png)
+Both classes can be landscape or portrait, and both can have a mouse. A mouse
+only reveals the top-right `−` / `×` on hover; it does not select a layout.
+
+![Layout samples](preview/size-comparison.png)
 
 ## Run
 
@@ -25,7 +25,8 @@ Useful URL parameters (they compose):
 
 ```text
 ?solo=1
-?preset=small | pad | desk | wide
+?preset=small | smallPortrait | default | defaultPortrait | defaultLarge
+?mouse=0 | 1
 ?theme=dark | light
 ?lang=zh | en
 ```
@@ -40,15 +41,16 @@ The **纯屏幕 ↗** link opens a clean 1:1 screen.
 - The header `ⓘ` opens the app version sheet. The transcript never prints the
   version; the ldesk system version stays in Settings → About.
 - `+` adds a tab (maximum 4); the small `×` inside a tab closes it.
-- On 3.5″ and 7″ touch presets, tapping the input opens the on-screen keyboard.
-  The 3.5″ layout hides the tab bar while typing so the transcript stays
-  visible; 7″ keeps it.
-- On 7″ desk / wide presets, move the pointer over the header to reveal the
-  `−` / `×` controls. Production uses a top-right proximity strip instead of
-  whole-header hover.
-- Touch presets use the shared follow-finger gestures: left/right edge drags
-  close the about sheet or keyboard first, then exit at the root; bottom drag
-  up returns home; short drags rebound and edge-started vertical drags scroll.
+- In the small class, tapping the input opens the on-screen keyboard; the
+  compact layout hides the tab bar while typing. Default uses the physical
+  keyboard.
+- Whenever the mouse toggle is on, move the pointer over the header to reveal
+  the `−` / `×` controls. Production uses a top-right proximity strip instead
+  of whole-header hover.
+- On touch, the shared follow-finger gestures work in both classes:
+  left/right edge drags close the about sheet or keyboard first, then exit at
+  the root; bottom drag up returns home; short drags rebound and edge-started
+  vertical drags scroll.
 - Theme and language switch immediately; the prototype re-renders labels,
   welcome copy and the keyboard.
 
@@ -57,7 +59,7 @@ The **纯屏幕 ↗** link opens a clean 1:1 screen.
 | Prototype | Production |
 |---|---|
 | header / tabs / card / input | `apps/terminal/terminal.cpp` |
-| 3.5″ / 7″ / wide switch | `init_metrics()` (diagonal + input flags) |
+| small / default switch | `init_metrics()` (physical diagonal only) |
 | 20 px mono / 14 px mono | `terminal_mono_20` / `terminal_mono_14` + CJK fallback |
 | keyboard | LVGL `lv_keyboard`, dark item styles |
 | tab state | per-`Tab` cwd and transcript |

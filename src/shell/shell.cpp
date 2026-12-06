@@ -7,6 +7,7 @@
 #include <ldesk/core/log.h>
 #include <ldesk/font.h>
 #include <ldesk/i18n.h>
+#include <ldesk/layout.h>
 #include <ldesk/settings.h>
 #include <ldesk/theme.h>
 #include <ldesk/ui/font.h>
@@ -191,17 +192,21 @@ lv_obj_t *make_app_icon(lv_obj_t *parent, const AppInfo &app, bool show_label = 
 {
     const int tile = (int)(Theme::tile * g_shell.scale);
     const int label_h = (int)(30 * g_shell.scale);
-    const int icon_size = rail ? (int)(54 * g_shell.scale) : tile;
-    const int width = rail ? (int)(190 * g_shell.scale) : tile;
-    const int height = rail ? (int)(72 * g_shell.scale)
-                            : (show_label ? tile + label_h : tile);
+    const bool large = lv_display_get_horizontal_resolution(nullptr) >= 1000;
+    const int rail_icon = large ? (int)(68 * g_shell.scale)
+                                : (int)(54 * g_shell.scale);
+    const int icon_size = rail ? rail_icon : tile;
+    const int width = rail ? (int)((large ? 120 : 110) * g_shell.scale) : tile;
+    const int height = rail
+        ? rail_icon + (int)((large ? 28 : 24) * g_shell.scale)
+        : (show_label ? tile + label_h : tile);
     lv_obj_t *btn = lv_button_create(parent);
     lv_obj_set_size(btn, width, height);
-    lv_obj_set_flex_flow(btn, rail ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(btn, rail ? LV_FLEX_ALIGN_START : LV_FLEX_ALIGN_CENTER,
+    lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_all(btn, 0, 0);
-    lv_obj_set_style_pad_gap(btn, rail ? (int)(12 * g_shell.scale)
+    lv_obj_set_style_pad_gap(btn, rail ? (int)((large ? 6 : 5) * g_shell.scale)
                                        : (int)(3 * g_shell.scale), 0);
     lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(btn, 0, 0);
@@ -222,7 +227,7 @@ lv_obj_t *make_app_icon(lv_obj_t *parent, const AppInfo &app, bool show_label = 
         }
     }
     const lv_font_t *label_font = rail
-        ? shell_font(20, &lv_font_montserrat_20)
+        ? shell_font(large ? 13 : 12, &lv_font_montserrat_14)
         : ldesk_ui_font();
     if (!shown)
     {
@@ -240,8 +245,8 @@ lv_obj_t *make_app_icon(lv_obj_t *parent, const AppInfo &app, bool show_label = 
         lv_obj_set_style_text_color(text, text_color(), 0);
         if (rail)
         {
-            lv_obj_set_flex_grow(text, 1);
-            lv_obj_set_width(text, 1);
+            lv_obj_set_width(text, lv_pct(100));
+            lv_obj_set_style_text_align(text, LV_TEXT_ALIGN_CENTER, 0);
             lv_label_set_long_mode(text, LV_LABEL_LONG_DOT);
         }
     }
@@ -582,12 +587,9 @@ lv_obj_t *shell_init(lv_obj_t *screen, AppManager *mgr, float scale,
     const int32_t w = lv_obj_get_width(screen);
     const int32_t h = lv_obj_get_height(screen);
 
-    const char *diag_env = getenv("LDESK_DISPLAY_DIAGONAL_IN");
-    const double diagonal = diag_env != nullptr ? atof(diag_env) : 0.0;
-    g_shell.portrait = h > w;
-    g_shell.desk = !g_shell.portrait &&
-                   (diagonal >= 5.5 ||
-                    (diagonal <= 0.0 && (long)w * h >= 800L * 600L));
+    const ldesk::ScreenLayout layout = ldesk::screen_layout(w, h);
+    g_shell.portrait = layout.portrait;
+    g_shell.desk = !layout.portrait && !layout.small;
 
     lv_obj_set_style_pad_all(screen, 0, 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_TRANSP, 0);
@@ -691,12 +693,13 @@ lv_obj_t *shell_init(lv_obj_t *screen, AppManager *mgr, float scale,
     g_shell.icons = lv_obj_create(g_shell.content);
     lv_obj_clear_flag(g_shell.icons, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_size(g_shell.icons,
-                    g_shell.desk ? (int)(220 * scale) : lv_pct(100),
+                    g_shell.desk ? (int)((w >= 1000 ? 260 : 200) * scale)
+                                 : lv_pct(100),
                     lv_pct(100));
     lv_obj_set_pos(g_shell.icons, 0, 0);
     lv_obj_set_style_pad_left(g_shell.icons,
                               g_shell.portrait ? (int)(Theme::pad * scale)
-                              : g_shell.desk ? (int)(36 * scale)
+                              : g_shell.desk ? (int)((w >= 1000 ? 54 : 36) * scale)
                                              : (int)(Theme::pad * scale), 0);
     lv_obj_set_style_pad_top(g_shell.icons,
                              g_shell.desk ? (int)(44 * scale)
@@ -707,7 +710,7 @@ lv_obj_t *shell_init(lv_obj_t *screen, AppManager *mgr, float scale,
                                 g_shell.portrait ? (int)(12 * scale) : 0, 0);
     lv_obj_set_style_pad_gap(g_shell.icons,
                              g_shell.portrait ? (int)(20 * scale)
-                             : g_shell.desk ? (int)(18 * scale)
+                             : g_shell.desk ? (int)((w >= 1000 ? 26 : 20) * scale)
                                             : (int)(Theme::gap * scale), 0);
     lv_obj_set_style_radius(g_shell.icons, 0, 0);
     lv_obj_set_style_border_width(g_shell.icons, 0, 0);

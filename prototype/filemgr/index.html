@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ldesk · 文件管理原型</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=20261206q">
 </head>
 <body>
 <main class="stage">
@@ -28,11 +28,11 @@
     <div class="artifact-body">
       <div class="device-wrap" id="deviceWrap">
         <div class="device-label">
-          <span><i class="live-dot"></i> <span id="deviceName">DSI-1 · 480 × 800 · 90°</span></span>
-          <span id="deviceLogical">logical 800 × 480 · 3.5″</span>
+          <span><i class="live-dot"></i> <span id="deviceName">small · 800 × 480</span></span>
+          <span id="deviceLogical">small · logical 800 × 480</span>
         </div>
         <div class="device" id="device">
-          <div class="screen" id="screen" role="application" tabindex="0" aria-label="ldesk file manager screen" data-theme="dark" data-lang="zh" data-mode="compact" data-preset="small">
+          <div class="screen" id="screen" role="application" tabindex="0" aria-label="ldesk file manager screen" data-theme="dark" data-lang="zh" data-mode="compact" data-preset="small" data-mouse="1">
             <div class="app" id="app"></div>
             <div class="overlay-root" id="overlayRoot"></div>
             <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -51,27 +51,27 @@
         </div>
 
         <section class="control-group">
-          <h3>屏幕与输入</h3>
+          <h3>布局样例</h3>
           <div class="device-options" id="presetOptions">
-            <button type="button" data-preset="portrait">
-              <span class="device-name">3.5″ 触摸 · 竖屏</span>
-              <span class="device-spec">480 × 800 · 267 ppi</span>
-            </button>
             <button type="button" data-preset="small" aria-pressed="true">
-              <span class="device-name">3.5″ 触摸</span>
-              <span class="device-spec">800 × 480 · 267 ppi</span>
+              <span class="device-name">small · 横屏</span>
+              <span class="device-spec">800 × 480</span>
             </button>
-            <button type="button" data-preset="pad">
-              <span class="device-name">7″ 触摸</span>
-              <span class="device-spec">800 × 600 · 143 ppi</span>
+            <button type="button" data-preset="smallPortrait">
+              <span class="device-name">small · 竖屏</span>
+              <span class="device-spec">480 × 800</span>
             </button>
-            <button type="button" data-preset="desk">
-              <span class="device-name">7″ 键鼠</span>
-              <span class="device-spec">800 × 600 · 143 ppi</span>
+            <button type="button" data-preset="default">
+              <span class="device-name">default · 横屏</span>
+              <span class="device-spec">800 × 600</span>
             </button>
-            <button type="button" data-preset="wide">
-              <span class="device-name">7″ 宽屏键鼠</span>
-              <span class="device-spec">1280 × 800 · 216 ppi</span>
+            <button type="button" data-preset="defaultPortrait">
+              <span class="device-name">default · 竖屏</span>
+              <span class="device-spec">600 × 800</span>
+            </button>
+            <button type="button" data-preset="defaultLarge">
+              <span class="device-name">default · 大画布</span>
+              <span class="device-spec">1280 × 800</span>
             </button>
           </div>
         </section>
@@ -94,8 +94,16 @@
           </label>
           <label class="switch-row">
             <span>
+              <strong>鼠标</strong>
+              <small>任意尺寸/方向都可开启；仅影响右上角悬停 − / ×</small>
+            </span>
+            <input type="checkbox" id="mouseToggle">
+            <i aria-hidden="true"></i>
+          </label>
+          <label class="switch-row">
+            <span>
               <strong>硬件键盘</strong>
-              <small>新建文件夹/文件时隐藏屏幕键盘</small>
+              <small>仅影响新建时是否显示屏幕键盘，不影响布局</small>
             </span>
             <input type="checkbox" id="hwToggle">
             <i aria-hidden="true"></i>
@@ -124,7 +132,7 @@
 
         <section class="control-group notes">
           <h3>设计规则</h3>
-          <p><strong>按物理尺寸和输入方式切换</strong>，不按分辨率猜。3.5″ 始终用手机布局；6.5″ 以上或接键鼠且画布足够时用桌面布局。</p>
+          <p><strong>只有 small / default 两种布局</strong>：物理对角线小于 6″ 为 small，其余为 default。鼠标、键盘和竖屏都不改变分类；鼠标只影响右上角悬停的 − / ×，分辨率只在档内做自适应。</p>
           <p><strong>空间不够时减信息，不减字号。</strong>小屏只显示名称和一行元数据，预览占满整屏；桌面才显示修改时间、大小和常驻预览栏。</p>
           <p><strong>普通模式只显示用户位置。</strong>Root 模式在抽屉/侧栏底部切换，开启后顶部出现 ROOT 标记。</p>
         </section>
@@ -137,8 +145,8 @@
     </div>
   </section>
 </main>
-<script src="data.js"></script>
-<script src="i18n.js"></script>
-<script src="app.js"></script>
+<script src="data.js?v=20261206q"></script>
+<script src="i18n.js?v=20261206q"></script>
+<script src="app.js?v=20261206q"></script>
 </body>
 </html>

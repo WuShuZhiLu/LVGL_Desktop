@@ -17,31 +17,33 @@
   // Size / input presets
   // ---------------------------------------------------------------------------
 
+  /* Only two layout classes. The extra entries are orientation and
+     resolution samples, not additional classes. */
   const PRESETS = {
     small: {
-      w: 800, h: 480, diag: 3.5, mode: "compact", orientation: "landscape",
-      name: "DSI-1 · 480 × 800 · 90°",
-      logical: "logical 800 × 480 · 3.5″",
+      w: 800, h: 480, mode: "compact", orientation: "landscape",
+      name: "small · 800 × 480",
+      logical: "small · logical 800 × 480",
     },
-    portrait: {
-      w: 480, h: 800, diag: 3.5, mode: "compact", orientation: "portrait",
-      name: "DSI-1 · 480 × 800 · 0°",
-      logical: "logical 480 × 800 · 3.5″",
+    smallPortrait: {
+      w: 480, h: 800, mode: "compact", orientation: "portrait",
+      name: "small · 480 × 800",
+      logical: "small · logical 480 × 800",
     },
-    pad: {
-      w: 800, h: 600, diag: 7.0, mode: "desk",
-      name: "DSI-1 · 800 × 600 · 0°",
-      logical: "logical 800 × 600 · 7.0″",
+    default: {
+      w: 800, h: 600, mode: "default", orientation: "landscape",
+      name: "default · 800 × 600",
+      logical: "default · logical 800 × 600",
     },
-    desk: {
-      w: 800, h: 600, diag: 7.0, mode: "desk",
-      name: "HDMI-A-1 · 800 × 600 · 0°",
-      logical: "logical 800 × 600 · 7.0″",
+    defaultPortrait: {
+      w: 600, h: 800, mode: "default", orientation: "portrait",
+      name: "default · 600 × 800",
+      logical: "default · logical 600 × 800",
     },
-    wide: {
-      w: 1280, h: 800, diag: 7.0, mode: "desk",
-      name: "HDMI-A-1 · 1280 × 800 · 0°",
-      logical: "logical 1280 × 800 · 7.0″",
+    defaultLarge: {
+      w: 1280, h: 800, mode: "default", orientation: "landscape",
+      name: "default · 1280 × 800",
+      logical: "default · logical 1280 × 800",
     },
   };
 
@@ -51,6 +53,7 @@
 
   const state = {
     preset: "small",
+    mouse: true,
     compactHome: true,
     lang: "zh",
     theme: "dark",
@@ -139,15 +142,14 @@
 
   function preset() { return PRESETS[state.preset]; }
   function isCompact() { return preset().mode === "compact"; }
-  function isWide() { return state.preset === "wide"; }
+  function isWide() { return !isCompact() && preset().w >= 1000; }
   function isPortrait() { return preset().orientation === "portrait"; }
   function rotationLandscape(rotation = state.savedRotation) {
     return rotation === 90 || rotation === 270;
   }
   function panelSize() {
-    return (state.preset === "small" || state.preset === "portrait")
-      ? { w: 480, h: 800 }
-      : { w: preset().w, h: preset().h };
+    return isCompact() ? { w: 480, h: 800 }
+                       : { w: preset().w, h: preset().h };
   }
   function logicalSize(rotation = state.savedRotation) {
     const p = panelSize();
@@ -216,7 +218,8 @@
   function parseParams() {
     const p = new URLSearchParams(window.location.search);
     if (PRESETS[p.get("preset")]) state.preset = p.get("preset");
-    state.rotation = state.preset === "portrait" ? 0 : 90;
+    state.mouse = p.get("mouse") !== "0";
+    state.rotation = isPortrait() ? 0 : 90;
     state.savedRotation = state.rotation;
     const savedRotation = Number.parseInt(p.get("rotation"), 10);
     if ([0, 90, 180, 270].includes(savedRotation)) state.savedRotation = savedRotation;
@@ -267,6 +270,7 @@
     el.screen.dataset.preset = state.preset;
     el.screen.dataset.mode = preset().mode;
     el.screen.dataset.orientation = preset().orientation || "landscape";
+    el.screen.dataset.mouse = state.mouse ? "1" : "0";
     el.screen.classList.toggle("force-controls", state.forceControls);
     el.screen.dataset.wallpaperTone = currentWallpaper().tone;
     document.documentElement.lang = state.lang === "zh" ? "zh-CN" : "en";
@@ -277,6 +281,7 @@
   function syncURL() {
     const p = new URLSearchParams();
     if (state.preset !== "small") p.set("preset", state.preset);
+    if (!state.mouse) p.set("mouse", "0");
     if (isCompact() && !state.compactHome) p.set("cpage", "1");
     p.set("lang", state.lang);
     p.set("theme", state.theme);
@@ -333,6 +338,7 @@
         case "swap": value = state.hw.swapEnabled ? "on" : "off"; break;
         case "dock": value = state.dockStress ? "12" : "3"; break;
         case "controls": value = state.forceControls ? "on" : "hover"; break;
+        case "mouse": value = state.mouse ? "mouse" : "touch"; break;
         default: value = "";
       }
       group.querySelectorAll("button").forEach((btn) => {
@@ -342,6 +348,8 @@
         }
       });
     });
+    const mouse = document.getElementById("mouseToggle");
+    if (mouse) mouse.checked = state.mouse;
   }
 
   // ---------------------------------------------------------------------------
@@ -1560,17 +1568,15 @@
 
   function updateMetrics() {
     const p = preset();
-    const ppi = Math.hypot(p.w, p.h) / p.diag;
     const tokens = {
-      small: { font: 20, row: 48, btn: 52 },
-      portrait: { font: 20, row: 48, btn: 52 },
-      pad: { font: 16, row: 44, btn: 44 },
-      desk: { font: 14, row: 36, btn: 32 },
-      wide: { font: 18, row: 48, btn: 48 },
+      small: { font: 20, btn: 48, side: 0 },
+      smallPortrait: { font: 20, btn: 48, side: 0 },
+      default: { font: 16, btn: 44, side: 200 },
+      defaultPortrait: { font: 16, btn: 44, side: 200 },
+      defaultLarge: { font: 20, btn: 48, side: 260 },
     }[state.preset];
-    const mm = (px) => (px / ppi * 25.4).toFixed(1);
     el.metricLine.innerHTML =
-      `<strong>${p.diag}″ · ${Math.round(ppi)} ppi</strong> · 正文 ${tokens.font}px ≈ ${mm(tokens.font)} mm · 行高 ${tokens.row}px ≈ ${mm(tokens.row)} mm · 主按钮 ${tokens.btn}px ≈ ${mm(tokens.btn)} mm`;
+      `<strong>${p.name}</strong> · 正文 ${tokens.font}px · 主按钮 ${tokens.btn}px · 侧栏 ${tokens.side}px · ${state.mouse ? "鼠标" : "触摸"}`;
     el.sizeChip.textContent = `${p.w} × ${p.h}`;
     el.deviceName.textContent = p.name;
     el.deviceLogical.textContent = p.logical;
@@ -1598,7 +1604,7 @@
   function selectPreset(name) {
     if (!PRESETS[name]) return;
     state.preset = name;
-    state.rotation = name === "portrait" ? 0 : 90;
+    state.rotation = isPortrait() ? 0 : 90;
     state.savedRotation = state.rotation;
     state.compactHome = isCompact();
     state.detail = null;
@@ -2193,8 +2199,15 @@
         syncURL();
         break;
       case "controls":
-        state.forceControls = value === "on";
+        state.forceControls = value === "on" && state.mouse;
         applyChrome();
+        syncURL();
+        break;
+      case "mouse":
+        state.mouse = value === "mouse";
+        if (!state.mouse) state.forceControls = false;
+        applyChrome();
+        updateMetrics();
         syncURL();
         break;
       default:
@@ -2373,6 +2386,11 @@
   }
 
   function init() {
+    if (el.compactInfo) el.compactInfo.innerHTML = icon("info", 24, 1.8);
+    document.querySelectorAll(".win-controls button").forEach((button) => {
+      const name = button.dataset.action === "minimize" ? "minus" : "close";
+      button.innerHTML = icon(name, 24, 2);
+    });
     parseParams();
     bindStaticEvents();
     initGestures();

@@ -3,6 +3,7 @@
 #include <ldesk/async_task.h>
 
 #include <ldesk/font.h>
+#include <ldesk/layout.h>
 #include <ldesk/swipe_gesture.h>
 
 #include <algorithm>
@@ -90,38 +91,20 @@ void fonts_init()
 
 const lv_font_t *font_large()
 {
-    if (g.compact)
-    {
-        const lv_font_t *full = ldesk_app_font_cjk(31);
-        if (full != nullptr) return full;
-    }
-    else if (g.wide)
-    {
-        const lv_font_t *full = ldesk_app_font_cjk(28);
-        if (full != nullptr) return full;
-    }
-    else if (g.dense)
-    {
-        const lv_font_t *full = ldesk_app_font_cjk(22);
-        if (full != nullptr) return full;
-    }
-    return &f_title;
+    const lv_font_t *full = ldesk_app_font_cjk(28);
+    return full != nullptr ? full : &f_title;
 }
 const lv_font_t *font_body()
 {
     if (g.compact)
     {
-        const lv_font_t *full = ldesk_app_font_cjk(19);
+        const lv_font_t *full = ldesk_app_font_cjk(20);
         if (full != nullptr) return full;
     }
     else if (g.wide)
     {
-        const lv_font_t *full = ldesk_app_font_cjk(18);
+        const lv_font_t *full = ldesk_app_font_cjk(20);
         if (full != nullptr) return full;
-    }
-    else if (g.dense)
-    {
-        return &f_small;
     }
     return &f_body;
 }
@@ -129,7 +112,7 @@ const lv_font_t *font_small()
 {
     if (g.compact)
     {
-        const lv_font_t *full = ldesk_app_font_cjk(17);
+        const lv_font_t *full = ldesk_app_font_cjk(16);
         if (full != nullptr) return full;
     }
     else if (g.wide)
@@ -137,22 +120,18 @@ const lv_font_t *font_small()
         const lv_font_t *full = ldesk_app_font_cjk(16);
         if (full != nullptr) return full;
     }
-    else if (g.dense)
-    {
-        return &f_tiny;
-    }
     return &f_small;
 }
 const lv_font_t *font_tiny()
 {
     if (g.compact)
     {
-        const lv_font_t *full = ldesk_app_font_cjk(13);
+        const lv_font_t *full = ldesk_app_font_cjk(14);
         if (full != nullptr) return full;
     }
     else if (g.wide)
     {
-        const lv_font_t *full = ldesk_app_font_cjk(13);
+        const lv_font_t *full = ldesk_app_font_cjk(14);
         if (full != nullptr) return full;
     }
     return &f_tiny;
@@ -406,7 +385,7 @@ lv_obj_t *data_row(lv_obj_t *parent, const char *key, const std::string &value,
 {
     lv_obj_t *row = box(parent);
     lv_obj_set_width(row, lv_pct(100));
-    lv_obj_set_height(row, g.compact ? compact_px(31) : 31);
+    lv_obj_set_height(row, g.compact ? 56 : (g.wide ? 44 : 31));
     lv_obj_set_style_border_width(row, 1, 0);
     lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_color(row, C(col_border()), 0);
@@ -416,7 +395,9 @@ lv_obj_t *data_row(lv_obj_t *parent, const char *key, const std::string &value,
     lv_obj_t *k = label(row, key, font_small(), col_dim());
     lv_obj_set_flex_grow(k, 1);
     lv_obj_set_width(k, 1);
-    lv_obj_t *v = label(row, value.c_str(), font_mono(), col_text());
+    lv_obj_t *v = label(row, value.c_str(),
+                        (g.compact || g.wide) ? font_small() : font_mono(),
+                        col_text());
     lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
     return row;
 }
@@ -970,8 +951,7 @@ void show_controls(bool show)
 
 void hover_timer_cb(lv_timer_t *)
 {
-    if (!g.has_mouse || g.controls == nullptr || g.meta == nullptr ||
-        g.root == nullptr)
+    if (!g.has_mouse || g.controls == nullptr || g.root == nullptr)
     {
         return;
     }
@@ -984,37 +964,65 @@ void hover_timer_cb(lv_timer_t *)
     lv_point_t point = {};
     lv_indev_get_point(indev, &point);
     const int w = lv_obj_get_width(g.root);
-    const bool inside = point.x >= w - 150 && point.y < g.header_h;
+    const bool inside = point.x >= w - 200 && point.y < g.header_h;
     const bool shown = !lv_obj_has_flag(g.controls, LV_OBJ_FLAG_HIDDEN);
     if (inside != shown) show_controls(inside);
 }
 
-lv_obj_t *window_button(lv_obj_t *parent, bool close)
+lv_obj_t *circle_control(lv_obj_t *parent, int size)
 {
     lv_obj_t *btn = lv_button_create(parent);
     lv_obj_remove_style_all(btn);
     lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_size(btn, 28, 28);
+    lv_obj_set_size(btn, size, size);
     lv_obj_set_style_radius(btn, 999, 0);
     lv_obj_set_style_bg_color(btn, C(col_surface2()), 0);
     lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(btn, 1, 0);
     lv_obj_set_style_border_color(btn, C(col_border()), 0);
-    if (close)
-    {
-        lv_obj_t *icon = icon_img(btn,
-            theme()->dark ? &ic_close_12_text_dark : &ic_close_12_text_light);
-        lv_obj_center(icon);
-    }
-    else
-    {
-        lv_obj_t *bar_obj = box(btn);
-        lv_obj_set_size(bar_obj, 12, 2);
-        lv_obj_set_style_bg_color(bar_obj, C(col_text()), 0);
-        lv_obj_set_style_bg_opa(bar_obj, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(bar_obj, 2, 0);
-        lv_obj_center(bar_obj);
-    }
+    return btn;
+}
+
+lv_obj_t *info_badge(lv_obj_t *parent, int size, uint32_t color)
+{
+    lv_obj_t *badge = box(parent);
+    lv_obj_set_size(badge, size, size);
+    lv_obj_set_style_radius(badge, 999, 0);
+    lv_obj_set_style_border_width(badge, 1, 0);
+    lv_obj_set_style_border_color(badge, lv_color_hex(color), 0);
+    lv_obj_set_style_bg_opa(badge, LV_OPA_TRANSP, 0);
+    lv_obj_t *dot = box(badge);
+    lv_obj_set_size(dot, 2, 2);
+    lv_obj_set_style_radius(dot, 1, 0);
+    lv_obj_set_style_bg_color(dot, lv_color_hex(color), 0);
+    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+    lv_obj_align(dot, LV_ALIGN_TOP_MID, 0, size * 22 / 100);
+    lv_obj_t *stem = box(badge);
+    lv_obj_set_size(stem, 2, size * 32 / 100);
+    lv_obj_set_style_radius(stem, 1, 0);
+    lv_obj_set_style_bg_color(stem, lv_color_hex(color), 0);
+    lv_obj_set_style_bg_opa(stem, LV_OPA_COVER, 0);
+    lv_obj_align(stem, LV_ALIGN_CENTER, 0, size * 10 / 100);
+    return badge;
+}
+
+const lv_font_t *window_glyph_font()
+{
+    const lv_font_t *full = ldesk_app_font_cjk(g.compact || g.wide ? 22 : 20);
+    return full != nullptr ? full : font_body();
+}
+
+int control_size()
+{
+    return g.compact ? 48 : (g.wide ? 48 : 44);
+}
+
+lv_obj_t *window_button(lv_obj_t *parent, bool close, int size)
+{
+    lv_obj_t *btn = circle_control(parent, size);
+    lv_obj_t *glyph = label(btn, close ? "×" : "−", window_glyph_font(),
+                            col_text());
+    lv_obj_center(glyph);
     lv_obj_add_event_cb(btn, close_clicked, LV_EVENT_CLICKED, nullptr);
     return btn;
 }
@@ -1027,7 +1035,7 @@ void render_header()
     lv_obj_t *hd = box(g.main);
     g.header = hd;
     const int header_h = g.header_h;
-    const int header_pad = g.compact ? kCompactPadX : 24;
+    const int header_pad = g.compact ? 14 : (g.wide ? 24 : 20);
     lv_obj_set_size(hd, lv_pct(100), header_h);
     lv_obj_set_style_pad_left(hd, header_pad, 0);
     lv_obj_set_style_pad_right(hd, header_pad, 0);
@@ -1037,7 +1045,7 @@ void render_header()
     lv_obj_set_style_border_opa(hd, LV_OPA_60, 0);
     lv_obj_set_style_bg_color(hd, C(col_bg()), 0);
     lv_obj_set_style_bg_opa(hd, LV_OPA_COVER, 0);
-    flex_row(hd, g.compact ? compact_px(12) : 12);
+    flex_row(hd, g.compact ? 8 : 12);
 
     /* 紧凑布局:页头左侧返回按钮,回到分类入口页 */
     if (g.compact && !g.compact_home)
@@ -1045,7 +1053,7 @@ void render_header()
         lv_obj_t *back = lv_button_create(hd);
         lv_obj_remove_style_all(back);
         lv_obj_add_flag(back, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_size(back, compact_px(40), compact_px(40));
+        lv_obj_set_size(back, 48, 48);
         lv_obj_set_style_radius(back, 999, 0);
         lv_obj_set_style_bg_color(back, C(col_surface2()), 0);
         lv_obj_set_style_bg_opa(back, LV_OPA_COVER, 0);
@@ -1068,8 +1076,27 @@ void render_header()
 
     if (g.compact)
     {
-        /* 紧凑布局不显示页头右侧信息与窗口按钮 */
+        lv_obj_t *right = box(hd);
+        lv_obj_set_height(right, lv_pct(100));
+        flex_row(right, 6);
+        lv_obj_set_style_pad_all(right, 0, 0);
+
+        lv_obj_t *info_btn = circle_control(right, 48);
+        lv_obj_center(info_badge(info_btn, 22, col_text()));
+        lv_obj_add_event_cb(info_btn, [](lv_event_t *) { open_app_about(); },
+                            LV_EVENT_CLICKED, nullptr);
+
         g.meta = nullptr;
+        if (g.has_mouse)
+        {
+            const int size = 48;
+            g.controls = box(right);
+            lv_obj_set_size(g.controls, size * 2 + 6, size);
+            flex_row(g.controls, 6);
+            window_button(g.controls, false, size);
+            window_button(g.controls, true, size);
+            show_controls(false);
+        }
         update_header();
         return;
     }
@@ -1078,7 +1105,7 @@ void render_header()
     lv_obj_set_size(right, 140, g.header_h);
     lv_obj_set_style_pad_all(right, 0, 0);
 
-    g.meta = label(right, "", font_mono_small(), col_dim());
+    g.meta = label(right, "", font_small(), col_dim());
     lv_obj_set_style_bg_color(g.meta, C(col_surface()), 0);
     lv_obj_set_style_bg_opa(g.meta, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(g.meta, 1, 0);
@@ -1088,17 +1115,18 @@ void render_header()
     lv_obj_set_style_pad_right(g.meta, 9, 0);
     lv_obj_set_style_pad_top(g.meta, 3, 0);
     lv_obj_set_style_pad_bottom(g.meta, 3, 0);
-    lv_obj_set_style_max_width(g.meta, 140, 0);
+    lv_obj_set_style_max_width(g.meta, g.wide ? 180 : 140, 0);
     lv_obj_align(g.meta, LV_ALIGN_RIGHT_MID, 0, 0);
 
     if (g.has_mouse)
     {
+        const int size = control_size();
         g.controls = box(right);
-        lv_obj_set_size(g.controls, 62, 28);
+        lv_obj_set_size(g.controls, size * 2 + 6, size);
         lv_obj_align(g.controls, LV_ALIGN_RIGHT_MID, 0, 0);
         flex_row(g.controls, 6);
-        window_button(g.controls, false);
-        window_button(g.controls, true);
+        window_button(g.controls, false, size);
+        window_button(g.controls, true, size);
         show_controls(false);
     }
 
@@ -1418,10 +1446,6 @@ extern "C" int ldesk_app_main(lv_obj_t *parent)
 
     g.current = Page::Display;
     g.detail = Detail::None;
-    /* 小面板(对角线 < 5.5 寸)用紧凑布局,与文件管理器的判定一致 */
-    const char *diagonal_env = getenv("LDESK_DISPLAY_DIAGONAL_IN");
-    const double diagonal = diagonal_env != nullptr ? atof(diagonal_env) : 0.0;
-    g.compact = diagonal > 0.0 && diagonal < 5.5;
     g.compact_home = true;
     g.has_mouse = getenv("LDESK_HAS_MOUSE") != nullptr &&
                   strcmp(getenv("LDESK_HAS_MOUSE"), "1") == 0;
@@ -1455,10 +1479,12 @@ extern "C" int ldesk_app_main(lv_obj_t *parent)
     }
     g.display_w = lv_obj_get_width(parent);
     g.display_h = lv_obj_get_height(parent);
-    g.portrait = g.display_h > g.display_w;
-
+    const ldesk::ScreenLayout layout =
+        ldesk::screen_layout(g.display_w, g.display_h);
+    g.compact = layout.small;
+    g.portrait = layout.portrait;
     g.wide = !g.compact && g.display_w >= 1000;
-    g.dense = !g.compact && !g.wide && g.has_mouse;
+
     if (g.compact)
     {
         g.sidebar_w = 0;
@@ -1471,25 +1497,16 @@ extern "C" int ldesk_app_main(lv_obj_t *parent)
     else if (g.wide)
     {
         g.sidebar_w = 260;
-        g.header_h = 84;
-        g.page_pad_x = 28;
+        g.header_h = 64;
+        g.page_pad_x = 30;
         g.page_pad_y = 22;
         g.page_pad_bottom = 26;
-        g.nav_h = 50;
-    }
-    else if (g.dense)
-    {
-        g.sidebar_w = 196;
-        g.header_h = 56;
-        g.page_pad_x = 20;
-        g.page_pad_y = 13;
-        g.page_pad_bottom = 16;
-        g.nav_h = 38;
+        g.nav_h = 48;
     }
     else
     {
         g.sidebar_w = 200;
-        g.header_h = 66;
+        g.header_h = 56;
         g.page_pad_x = 20;
         g.page_pad_y = 16;
         g.page_pad_bottom = 18;

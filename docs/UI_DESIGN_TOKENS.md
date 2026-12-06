@@ -47,9 +47,12 @@ faces are generated with matching line heights and base lines so
 Montserrat/DejaVu fallback glyphs share one baseline. Do not reuse that dense
 scale for the desktop shell without checking touch legibility.
 
-Settings exposes window `−`/`×` only when a mouse is present; it appears when
-the pointer enters the top-right 150 px strip. Touch-only devices use the edge
-swipe (back) and bottom swipe (desktop) gestures instead.
+Layout class is determined only by physical size: `small` below 6", `default`
+at 6" and above. Mouse/keyboard presence never selects a layout; within a class
+the UI adapts to resolution and portrait/landscape. Settings exposes window
+`−`/`×` only when a mouse is present; it appears when the pointer enters the
+top-right 150 px strip. Touch-only devices use the edge swipe (back) and bottom
+swipe (desktop) gestures instead.
 
 ## Layout constants
 

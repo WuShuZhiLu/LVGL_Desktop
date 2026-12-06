@@ -163,7 +163,7 @@ const FS = {
 };
 
 const TEXT_SAMPLES = {
-  "notes.txt": "LDESK 文件管理器\n\n- 3.5\" 800×480 使用手机布局\n- 7\" 以上或键鼠使用桌面布局\n- 普通模式只显示用户目录\n- Root 模式显示系统目录\n\n预览、位置抽屉、新建文件夹都可以点。\n",
+  "notes.txt": "LDESK 文件管理器\n\n- small(<6\") 使用手机布局\n- default(≥6\") 使用桌面布局\n- 鼠标/键盘和竖屏不改变布局分类\n- 普通模式只显示用户目录\n- Root 模式显示系统目录\n\n预览、位置抽屉、新建文件夹都可以点。\n",
   "build-notes.md": "# Build notes\n\ncmake -S . -B build-sim -DLDESK_BUILD_SIM=ON\ncmake --build build-sim -j4\nctest --test-dir build-sim\n\n# The image preview uses ldesk_image_cover so any\n# aspect ratio is cropped around the center.\n",
   "项目计划.md": "# 文件管理器计划\n\n## 第一阶段\n\n- 浏览、位置、预览\n- 新建文件夹\n- Root 模式\n\n## 第二阶段\n\n- 重命名、删除、复制\n- 缩略图缓存\n- 全量 CJK 字体\n",
   "硬件清单.txt": "RK3588S\n3.5in DSI 480x800, rotation 90\n7in 800x600 test panel\nUSB touch + mouse + keyboard\n",

@@ -69,7 +69,7 @@ extern "C" const lv_font_t *ldesk_ui_font_large(void)
 extern "C" const lv_font_t *ldesk_app_font_cjk(int pixel_size)
 {
 #if LV_USE_FREETYPE
-    static const int sizes[] = {11, 13, 14, 16, 17, 18, 19, 20, 22, 26, 28, 30, 31, 44};
+    static const int sizes[] = {11, 12, 13, 14, 16, 17, 18, 19, 20, 22, 26, 28, 30, 31, 44};
     static lv_font_t *cache[sizeof(sizes) / sizeof(sizes[0])] = {};
     int slot = -1;
     for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++)

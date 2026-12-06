@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ldesk · 终端原型</title>
-<link rel="stylesheet" href="style.css?v=20261206c">
+<link rel="stylesheet" href="style.css?v=20261206p">
 </head>
 <body>
 <main class="stage">
@@ -28,13 +28,13 @@
     <div class="artifact-body">
       <div class="device-wrap" id="deviceWrap">
         <div class="device-label">
-          <span><i class="live-dot"></i> <span id="deviceName">DSI-1 · 480 × 800 · 90°</span></span>
-          <span id="deviceLogical">logical 800 × 480 · 3.5″</span>
+          <span><i class="live-dot"></i> <span id="deviceName">small · 800 × 480</span></span>
+          <span id="deviceLogical">small · logical 800 × 480</span>
         </div>
         <div class="device" id="device">
           <div class="screen" id="screen" role="application" tabindex="0"
                aria-label="ldesk terminal screen"
-               data-preset="small" data-theme="dark" data-lang="zh"></div>
+               data-preset="small" data-theme="dark" data-lang="zh" data-mouse="1"></div>
         </div>
         <p class="metric-line" id="metricLine">28 px 正文 · 20 px 等宽 · 72 px 目标 · 64 px 输入行</p>
       </div>
@@ -49,27 +49,27 @@
         </div>
 
         <section class="control-group">
-          <h3>屏幕与输入</h3>
+          <h3>布局样例</h3>
           <div class="device-options" id="presetOptions">
-            <button type="button" data-preset="portrait">
-              <span class="device-name">3.5″ 触摸 · 竖屏</span>
-              <span class="device-spec">480 × 800 · 267 ppi</span>
-            </button>
             <button type="button" data-preset="small" aria-pressed="true">
-              <span class="device-name">3.5″ 触摸</span>
-              <span class="device-spec">800 × 480 · 267 ppi</span>
+              <span class="device-name">small · 横屏</span>
+              <span class="device-spec">800 × 480</span>
             </button>
-            <button type="button" data-preset="pad">
-              <span class="device-name">7″ 触摸</span>
-              <span class="device-spec">800 × 600 · 143 ppi</span>
+            <button type="button" data-preset="smallPortrait">
+              <span class="device-name">small · 竖屏</span>
+              <span class="device-spec">480 × 800</span>
             </button>
-            <button type="button" data-preset="desk">
-              <span class="device-name">7″ 键鼠</span>
-              <span class="device-spec">800 × 600 · 143 ppi</span>
+            <button type="button" data-preset="default">
+              <span class="device-name">default · 横屏</span>
+              <span class="device-spec">800 × 600</span>
             </button>
-            <button type="button" data-preset="wide">
-              <span class="device-name">7″ 宽屏键鼠</span>
-              <span class="device-spec">1280 × 800 · 216 ppi</span>
+            <button type="button" data-preset="defaultPortrait">
+              <span class="device-name">default · 竖屏</span>
+              <span class="device-spec">600 × 800</span>
+            </button>
+            <button type="button" data-preset="defaultLarge">
+              <span class="device-name">default · 大画布</span>
+              <span class="device-spec">1280 × 800</span>
             </button>
           </div>
         </section>
@@ -87,13 +87,18 @@
         </section>
 
         <section class="control-group">
-          <h3>键盘</h3>
+          <h3>输入</h3>
+          <label class="switch-row">
+            <span>鼠标</span>
+            <input type="checkbox" id="mouseToggle">
+            <span class="switch" aria-hidden="true"></span>
+          </label>
           <label class="switch-row">
             <span>屏幕键盘</span>
             <input type="checkbox" id="kbdToggle">
             <span class="switch" aria-hidden="true"></span>
           </label>
-          <p class="hint">3.5″ 触摸点输入框自动弹出；键鼠预设默认使用物理键盘。</p>
+          <p class="hint">鼠标只影响右上角悬停 − / ×；small 点输入框自动弹出屏幕键盘。</p>
         </section>
 
         <section class="control-group">
@@ -101,7 +106,7 @@
           <ul class="notes">
             <li>按回车或点“运行”执行；支持 <code>echo</code>、<code>pwd</code>、<code>ls</code>、<code>cd</code>、<code>clear</code>。</li>
             <li>最多 4 个标签，标签内 <b>×</b> 关闭。</li>
-            <li>键鼠预设把指针移到右上角，出现 <b>−</b>/<b>×</b>。</li>
+            <li>任意尺寸/方向开启鼠标后，把指针移到右上角，出现 <b>−</b>/<b>×</b>。</li>
           </ul>
         </section>
 
@@ -110,6 +115,6 @@
     </div>
   </section>
 </main>
-<script src="app.js?v=20261206c"></script>
+<script src="app.js?v=20261206p"></script>
 </body>
 </html>

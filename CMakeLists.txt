@@ -421,10 +421,14 @@ if(LDESK_BUILD_TESTS)
     )
     target_include_directories(test_settings PRIVATE src include app-sdk/include)
 
+    add_executable(test_layout tests/test_layout.cpp)
+    target_include_directories(test_layout PRIVATE app-sdk/include)
+
     enable_testing()
     add_test(NAME conf COMMAND test_conf)
     add_test(NAME input COMMAND test_input)
     add_test(NAME settings COMMAND test_settings)
+    add_test(NAME layout COMMAND test_layout)
 endif()
 
 # ---- 插件应用(MODULE,LVGL 符号由宿主导出) ----

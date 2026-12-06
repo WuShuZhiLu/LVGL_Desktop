@@ -1,31 +1,33 @@
 /* ldesk file manager prototype — state, rendering and interaction.
    This is a design artifact: the filesystem is fake and all data is local. */
 
+/* Only two layout classes. The extra entries are orientation and
+   resolution samples, not additional classes. */
 const PRESETS = {
-  portrait: {
-    w: 480, h: 800, diag: 3.5, mode: "compact", orientation: "portrait",
-    name: "DSI-1 · 480 × 800 · 0°",
-    logical: "logical 480 × 800 · 3.5″",
+  smallPortrait: {
+    w: 480, h: 800, mode: "compact", orientation: "portrait",
+    name: "small · 480 × 800",
+    logical: "small · logical 480 × 800",
   },
   small: {
-    w: 800, h: 480, diag: 3.5, mode: "compact",
-    name: "DSI-1 · 480 × 800 · 90°",
-    logical: "logical 800 × 480 · 3.5″"
+    w: 800, h: 480, mode: "compact", orientation: "landscape",
+    name: "small · 800 × 480",
+    logical: "small · logical 800 × 480"
   },
-  pad: {
-    w: 800, h: 600, diag: 7.0, mode: "desk",
-    name: "DSI-1 · 800 × 600 · 0°",
-    logical: "logical 800 × 600 · 7.0″"
+  default: {
+    w: 800, h: 600, mode: "default", orientation: "landscape",
+    name: "default · 800 × 600",
+    logical: "default · logical 800 × 600"
   },
-  desk: {
-    w: 800, h: 600, diag: 7.0, mode: "desk",
-    name: "HDMI-A-1 · 800 × 600 · 0°",
-    logical: "logical 800 × 600 · 7.0″"
+  defaultPortrait: {
+    w: 600, h: 800, mode: "default", orientation: "portrait",
+    name: "default · 600 × 800",
+    logical: "default · logical 600 × 800"
   },
-  wide: {
-    w: 1280, h: 800, diag: 7.0, mode: "desk",
-    name: "HDMI-A-1 · 1280 × 800 · 0°",
-    logical: "logical 1280 × 800 · 7.0″"
+  defaultLarge: {
+    w: 1280, h: 800, mode: "default", orientation: "landscape",
+    name: "default · 1280 × 800",
+    logical: "default · logical 1280 × 800"
   }
 };
 
@@ -112,6 +114,7 @@ const ICONS = {
 
 const state = {
   preset: "small",
+  mouse: true,
   theme: "dark",
   lang: "zh",
   root: false,
@@ -174,10 +177,9 @@ function iconButton(action, iconName, extra) {
 }
 
 function preset() { return PRESETS[state.preset]; }
-function isPointer() { return state.preset === "desk" || state.preset === "wide"; }
-function isWide() { return state.preset === "wide"; }
+function isPointer() { return state.mouse; }
+function isWide() { return !isCompact() && preset().w >= 1000; }
 function isCompact() { return preset().mode === "compact"; }
-function isTouchUi() { return !isPointer(); }
 
 function canBack() { return state.historyIndex > 0; }
 function canForward() { return state.historyIndex < state.history.length - 1; }
@@ -406,6 +408,7 @@ function renderCompact() {
       ${iconButton("places", "menu")}
       ${iconButton("about-app", "info")}
       ${iconButton("list-menu", "more")}
+      ${isPointer() ? windowControlsMarkup() : ""}
     </div>
     <div class="list-card">
       <div class="list-scroll">${compactRows()}</div>
@@ -521,7 +524,7 @@ function previewDialogMarkup(entry) {
         </header>
         <div class="preview-dialog-body">${previewBody(entry)}</div>
         <footer class="preview-dialog-foot">
-          <span class="preview-hint">${isTouchUi() ? tr("previewHintTouch") : tr("previewHintDesktop")}</span>
+          <span class="preview-hint">${isCompact() ? tr("previewHintTouch") : tr("previewHintDesktop")}</span>
           <span class="preview-index">${index + 1} / ${info.total}</span>
           <div class="preview-nav">
             <button type="button" class="preview-arrow" data-action="preview-prev" ${atFirst ? "disabled" : ""} aria-label="${tr("prev")}">${icon("chevronLeft")}</button>
@@ -550,29 +553,33 @@ function compactPreviewMarkup(entry) {
     </section>`;
 }
 
+function windowControlsMarkup() {
+  return `<div class="win-controls">
+    <button type="button" class="win-btn" data-action="minimize" aria-label="${tr("minimize")}">${icon("minus")}</button>
+    <button type="button" class="win-btn win-close" data-action="close-app" aria-label="${tr("closeApp")}">${icon("close")}</button>
+  </div>`;
+}
+
 function renderDesk() {
+  const p = preset();
+  const narrow = p.w < 700;
   const typeHead = isWide() ? `<span>${tr("colType")}</span>` : "";
-  const windowControls = isPointer()
-    ? `<div class="win-controls">
-         <button type="button" class="win-btn" data-action="minimize" aria-label="${tr("minimize")}">${icon("minus")}</button>
-         <button type="button" class="win-btn win-close" data-action="close-app" aria-label="${tr("closeApp")}">${icon("close")}</button>
-       </div>`
-    : "";
+  const windowControls = isPointer() ? windowControlsMarkup() : "";
   return `
     ${deskSidebar()}
     <main class="main">
       <header class="desk-head">
         ${iconButton("back", "chevronLeft", canBack() ? "" : "is-off")}
-        ${iconButton("forward", "chevronRight", canForward() ? "" : "is-off")}
+        ${narrow ? "" : iconButton("forward", "chevronRight", canForward() ? "" : "is-off")}
         ${iconButton("up", "arrowUp", canUp() ? "" : "is-off")}
         <div class="breadcrumb">${breadcrumbs()}</div>
         ${rootChip()}
         <div class="head-right">
-          <span class="count-pill">${tr("items", { n: entries().length })}</span>
+          ${narrow ? "" : `<span class="count-pill">${tr("items", { n: entries().length })}</span>`}
           <div class="head-actions">
-            ${iconButton("refresh", "refresh")}
+            ${narrow ? "" : iconButton("refresh", "refresh")}
             ${iconButton("new-action", "plus")}
-            ${iconButton("about-app", "info")}
+            ${narrow ? "" : iconButton("about-app", "info")}
             ${iconButton("list-menu", "more")}
           </div>
           ${windowControls}
@@ -727,7 +734,7 @@ function createMenuMarkup() {
     { action: "create-folder", icon: "folderPlus", label: tr("newFolder") },
     { action: "create-file", icon: "filePlus", label: tr("newFile") }
   ];
-  return isTouchUi() ? actionSheetMarkup(tr("newAction"), items)
+  return isCompact() ? actionSheetMarkup(tr("newAction"), items)
                      : menuMarkup(items, "create");
 }
 
@@ -751,7 +758,7 @@ function listMenuMarkup() {
     },
     { action: "copy-path", icon: "copy", label: tr("copyPath") }
   );
-  return isTouchUi() ? actionSheetMarkup(tr("moreActions"), items)
+  return isCompact() ? actionSheetMarkup(tr("moreActions"), items)
                      : menuMarkup(items, "list");
 }
 
@@ -761,7 +768,7 @@ function previewMenuMarkup() {
     { action: "copy-path", icon: "copy", label: tr("copyPath") },
     { action: "delete", icon: "trash", label: tr("delete"), danger: true }
   ];
-  return isTouchUi() ? actionSheetMarkup(tr("moreActions"), items)
+  return isCompact() ? actionSheetMarkup(tr("moreActions"), items)
                      : menuMarkup(items, "preview");
 }
 
@@ -790,6 +797,7 @@ function render() {
   screen.dataset.preset = state.preset;
   screen.dataset.orientation = p.orientation || (p.h > p.w ? "portrait" : "landscape");
   screen.dataset.mode = p.mode;
+  screen.dataset.mouse = state.mouse ? "1" : "0";
   screen.dataset.theme = state.theme;
   screen.dataset.lang = state.lang;
   screen.dataset.overlay = state.overlay || "";
@@ -1208,10 +1216,8 @@ function readURL() {
   if (params.get("theme") === "light" || params.get("theme") === "dark") state.theme = params.get("theme");
   if (params.get("lang") === "en" || params.get("lang") === "zh") state.lang = params.get("lang");
   state.root = params.get("root") === "1";
-  const hwParam = params.get("hw");
-  state.hw = hwParam === "1" || hwParam === "0"
-    ? hwParam === "1"
-    : (state.preset === "desk" || state.preset === "wide");
+  state.mouse = params.get("mouse") !== "0";
+  state.hw = params.get("hw") === "1";
   state.xdg = params.get("xdg") === "1";
   const cwd = params.get("cwd");
   if (cwd && FS[cwd] && (state.root || isUserPath(cwd))) state.cwd = cwd;
@@ -1250,6 +1256,7 @@ function updateURL() {
   params.set("lang", state.lang);
   if (state.root) params.set("root", "1");
   params.set("hw", state.hw ? "1" : "0");
+  if (!state.mouse) params.set("mouse", "0");
   if (state.xdg) params.set("xdg", "1");
   if (state.cwd !== "~") params.set("cwd", state.cwd);
   if (state.overlay === "places") params.set("view", "places");
@@ -1268,16 +1275,15 @@ function updateURL() {
 
 function updateMetrics() {
   const p = preset();
-  const ppi = Math.hypot(p.w, p.h) / p.diag;
   const tokens = {
-    small: { font: 28, row: 84, btn: 72 },
-    pad: { font: 16, row: 52, btn: 44 },
-    desk: { font: 16, row: 40, btn: 32 },
-    wide: { font: 28, row: 52, btn: 48 }
+    small: { font: 20, btn: 48, side: 0 },
+    smallPortrait: { font: 20, btn: 48, side: 0 },
+    default: { font: 16, btn: 44, side: 200 },
+    defaultPortrait: { font: 16, btn: 44, side: 200 },
+    defaultLarge: { font: 20, btn: 48, side: 260 }
   }[state.preset];
-  const mm = (px) => (px / ppi * 25.4).toFixed(1);
   document.getElementById("metricLine").innerHTML =
-    `<strong>${p.diag}″ · ${Math.round(ppi)} ppi</strong> · 正文 ${tokens.font}px ≈ ${mm(tokens.font)} mm · 行高 ${tokens.row}px ≈ ${mm(tokens.row)} mm · 主按钮 ${tokens.btn}px ≈ ${mm(tokens.btn)} mm`;
+    `<strong>${p.name}</strong> · 正文 ${tokens.font}px · 主按钮 ${tokens.btn}px · 侧栏 ${tokens.side}px · ${state.mouse ? "鼠标" : "触摸"}`;
   document.getElementById("sizeChip").textContent = `${p.w} × ${p.h}`;
   document.getElementById("deviceName").textContent = p.name;
   document.getElementById("deviceLogical").textContent = p.logical;
@@ -1316,6 +1322,7 @@ function syncControlState() {
   });
   document.getElementById("rootToggle").checked = state.root || state.rootPending;
   document.getElementById("hwToggle").checked = state.hw;
+  document.getElementById("mouseToggle").checked = state.mouse;
   document.getElementById("xdgToggle").checked = state.xdg;
 }
 
@@ -1432,7 +1439,6 @@ document.getElementById("presetOptions").addEventListener("click", (event) => {
   const button = event.target.closest("button[data-preset]");
   if (!button) return;
   state.preset = button.dataset.preset;
-  state.hw = state.preset === "desk" || state.preset === "wide";
   if (state.overlay === "preview" && isWide()) state.overlay = null;
   render();
 });
@@ -1510,6 +1516,12 @@ document.getElementById("hwToggle").addEventListener("change", (event) => {
   render();
 });
 
+document.getElementById("mouseToggle").addEventListener("change", (event) => {
+  state.mouse = event.target.checked;
+  if (!state.mouse) screen.classList.remove("force-controls");
+  render();
+});
+
 document.getElementById("xdgToggle").addEventListener("change", (event) => {
   state.xdg = event.target.checked;
   render();
@@ -1517,6 +1529,7 @@ document.getElementById("xdgToggle").addEventListener("change", (event) => {
 
 document.getElementById("resetBtn").addEventListener("click", () => {
   state.preset = "small";
+  state.mouse = true;
   state.theme = "dark";
   state.lang = "zh";
   state.root = false;

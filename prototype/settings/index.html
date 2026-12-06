@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ldesk · 设置原型</title>
-<link rel="stylesheet" href="style.css?v=20261206a">
+<link rel="stylesheet" href="style.css?v=20261206p">
 </head>
 <body>
 <main class="stage">
@@ -28,11 +28,11 @@
     <div class="artifact-body">
       <div class="device-wrap">
         <div class="device-label">
-          <span><i class="live-dot"></i> <span id="deviceName">DSI-1 · 480 × 800 · 90°</span></span>
-          <span id="deviceLogical">logical 800 × 480 · 3.5″</span>
+          <span><i class="live-dot"></i> <span id="deviceName">small · 800 × 480</span></span>
+          <span id="deviceLogical">small · logical 800 × 480</span>
         </div>
         <div class="device">
-          <div class="screen" id="screen" role="application" aria-label="ldesk 800 × 480 screen" data-theme="dark" data-view="app" data-lang="zh" data-mode="compact" data-preset="small">
+          <div class="screen" id="screen" role="application" aria-label="ldesk 800 × 480 screen" data-theme="dark" data-view="app" data-lang="zh" data-mode="compact" data-preset="small" data-mouse="1">
             <div class="desktop" id="desktop"></div>
 
             <div class="app" id="app">
@@ -45,6 +45,8 @@
                     <h2 id="pageTitle">显示</h2>
                     <p class="subtitle" id="pageSubtitle">屏幕与背光</p>
                   </div>
+                  <button type="button" class="compact-info" id="compactInfo"
+                          aria-label="应用信息" title="应用信息">i</button>
                   <div class="top-right" id="topRight" role="group" aria-label="窗口控制 Window controls">
                     <span class="meta" id="pageMeta">DRM · DSI-1</span>
                     <div class="win-controls" aria-label="窗口控制">
@@ -52,8 +54,6 @@
                       <button type="button" class="win-close" data-action="close" aria-label="关闭设置" title="关闭设置">×</button>
                     </div>
                   </div>
-                  <button type="button" class="compact-info" id="compactInfo"
-                          aria-label="应用信息" title="应用信息">i</button>
                 </header>
                 <div class="page-scroll" id="pageScroll">
                   <div class="page" id="page"></div>
@@ -83,28 +83,35 @@
         </div>
 
         <section class="control-group">
-          <p class="control-label">屏幕与输入</p>
+          <p class="control-label">布局样例 / Layout samples</p>
           <div class="device-options" id="presetOptions">
             <button type="button" data-preset="small" aria-pressed="true">
-              <span class="device-name">3.5″ 触摸 · 横屏</span>
-              <span class="device-spec">800 × 480 · 267 ppi</span>
+              <span class="device-name">small · 横屏</span>
+              <span class="device-spec">800 × 480</span>
             </button>
-            <button type="button" data-preset="portrait">
-              <span class="device-name">3.5″ 触摸 · 竖屏</span>
-              <span class="device-spec">480 × 800 · 267 ppi</span>
+            <button type="button" data-preset="smallPortrait">
+              <span class="device-name">small · 竖屏</span>
+              <span class="device-spec">480 × 800</span>
             </button>
-            <button type="button" data-preset="pad">
-              <span class="device-name">7″ 触摸</span>
-              <span class="device-spec">800 × 600 · 143 ppi</span>
+            <button type="button" data-preset="default">
+              <span class="device-name">default · 横屏</span>
+              <span class="device-spec">800 × 600</span>
             </button>
-            <button type="button" data-preset="desk">
-              <span class="device-name">7″ 键鼠</span>
-              <span class="device-spec">800 × 600 · 143 ppi</span>
+            <button type="button" data-preset="defaultPortrait">
+              <span class="device-name">default · 竖屏</span>
+              <span class="device-spec">600 × 800</span>
             </button>
-            <button type="button" data-preset="wide">
-              <span class="device-name">7″ 宽屏键鼠</span>
-              <span class="device-spec">1280 × 800 · 216 ppi</span>
+            <button type="button" data-preset="defaultLarge">
+              <span class="device-name">default · 大画布</span>
+              <span class="device-spec">1280 × 800</span>
             </button>
+          </div>
+          <div class="config-row" style="margin-top:10px">
+            <span>输入</span>
+            <div class="seg seg-sm" data-control="mouse">
+              <button type="button" data-value="mouse">鼠标</button>
+              <button type="button" data-value="touch">触摸</button>
+            </div>
           </div>
         </section>
 
@@ -195,8 +202,8 @@
     </div>
   </section>
 </main>
-<script src="data.js?v=20261206a"></script>
-<script src="i18n.js?v=20261206a"></script>
-<script src="app.js?v=20261206a"></script>
+<script src="data.js?v=20261206p"></script>
+<script src="i18n.js?v=20261206p"></script>
+<script src="app.js?v=20261206p"></script>
 </body>
 </html>

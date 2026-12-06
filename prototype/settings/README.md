@@ -1,12 +1,16 @@
 # Settings prototype
 
 A static, clickable reference for the ldesk Settings app and the Shell desktop.
-It supports the same four screen/input presets as the file manager:
+It follows the same two layout classes as the file manager:
 
-- **3.5″ touch** — 800 × 480 logical, compact phone layout;
-- **7″ touch** — 800 × 600, sidebar + content;
-- **7″ pointer** — 800 × 600, denser sidebar + content;
-- **7″ wide pointer** — 1280 × 800, wider sidebar, larger type.
+- **small** (physical diagonal < 6″): compact phone layout, category home,
+  full-width pages;
+- **default** (physical diagonal ≥ 6″): sidebar + content, with wider
+  spacing/type on larger logical canvases.
+
+The sample buttons are small/default × landscape/portrait plus one larger
+default canvas. Orientation, resolution and mouse presence are independent;
+a mouse only reveals the top-right `−` / `×` on hover.
 
 It is a design artifact, not the production UI: no build step, no framework,
 no network requests.
@@ -16,8 +20,9 @@ no network requests.
 Open `index.html` in a browser. The page needs its sibling `style.css`,
 `data.js`, `i18n.js`, `app.js`, `fonts/`, `icons/`, and `wallpapers/`.
 
-Use **屏幕与输入** in the panel or add `?preset=small|pad|desk|wide`. For a
-clean 1:1 screen, click **纯屏幕 ↗** (top right), or add `?solo=1`.
+Use **布局样例** in the panel or add
+`?preset=small|smallPortrait|default|defaultPortrait|defaultLarge`, plus
+`mouse=0|1`. For a clean 1:1 screen, click **纯屏幕 ↗** (top right), or add `?solo=1`.
 
 The external panel changes language, theme, page, app/desktop state, network
 backend, backlight capability, Swap on/off, dock stress, and window-control
@@ -30,20 +35,24 @@ Contact sheets: [`preview/contact-zh-dark.jpg`](preview/contact-zh-dark.jpg),
 
 ## Layout by size
 
-**Small / 3.5″ (compact):**
+**small (compact):**
 
 - Settings opens on a two-column category grid; the sidebar is hidden.
 - A category page has a top-left back button and full-width touch rows; the
   header `i` still opens the app-version sheet.
-- The window controls are hidden; edge/bottom gestures do the work.
+- Window `−`/`×` appear on top-right hover when a mouse is present; without a
+  mouse the same layout uses edge/bottom gestures.
 - The desktop keeps the phone pattern: app row at top-left, dock at 42% width.
 
-**7″ / wide (desk):**
+**default:**
 
-- Settings keeps the sidebar + content layout, with denser (7″ pointer) or
-  larger (wide) type and spacing.
-- The desktop becomes a real desktop: app rail on the left, large clock at the
-  top right, wider dock, taller status bar.
+- Settings keeps the sidebar + content layout, with larger type/spacing on
+  wider canvases.
+- Both landscape and portrait samples are available; portrait uses the
+  single-column page adaptations.
+- The desktop becomes a real desktop in landscape: app rail on the left, large
+  clock at the top right, wider dock, taller status bar. Portrait keeps the
+  phone arrangement.
 
 ## What is clickable
 

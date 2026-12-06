@@ -164,6 +164,8 @@
     memory: `<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 7v10M11 7v10M15 7v10M19 7v10"/>`,
     storage: `<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>`,
     close: `<path d="m6 6 12 12M18 6 6 18"/>`,
+    minus: `<path d="M6 12h12"/>`,
+    info: `<circle cx="12" cy="12" r="8.5"/><path d="M12 11v6"/><circle cx="12" cy="7.8" r="1" fill="currentColor" stroke="none"/>`,
     chevronRight: `<path d="m9 5 7 7-7 7"/>`,
     chevronLeft: `<path d="m15 5-7 7 7 7"/>`,
     more: `<circle cx="5" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.2" fill="currentColor" stroke="none"/>`,
