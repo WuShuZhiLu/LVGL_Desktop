@@ -93,7 +93,7 @@ bool AppManager::launch(const std::string &id)
         return false;
     }
 
-    /* 让出模型:app 退出后 start 才返回,实例已不再运行 */
+    /* app 启动后立刻退出/崩溃:没有可保留的实例。 */
     if (!inst->running)
     {
         return true;
@@ -101,6 +101,15 @@ bool AppManager::launch(const std::string &id)
 
     app->instance = inst.get();
     m_instances.push_back(std::move(inst));
+
+    /* ProcessRuntime::start only returns after the app has gone to the
+       background, so the desktop is already visible; do not foreground it
+       again (that would immediately resume the app). */
+    if (runtime->blocks_while_foreground())
+    {
+        m_foreground = nullptr;
+        return true;
+    }
     return foreground(id);
 }
 
@@ -143,6 +152,16 @@ void AppManager::close(const std::string &id)
     stop_instance(inst);
 }
 
+void AppManager::close_all()
+{
+    while (!m_instances.empty())
+    {
+        AppInstance *inst = m_instances.back().get();
+        m_foreground = nullptr;
+        stop_instance(inst);
+    }
+}
+
 bool AppManager::foreground(const std::string &id)
 {
     AppInfo *app = find(id);
@@ -161,8 +180,17 @@ bool AppManager::foreground(const std::string &id)
     {
         m_foreground->runtime->set_foreground(*m_foreground, false);
     }
+
+    /* For ProcessRuntime this call blocks until the app returns home or
+       exits; on return the app is in the background, not the foreground. */
     inst->runtime->set_foreground(*inst, true);
-    m_foreground = inst;
+    if (!inst->running)
+    {
+        stop_instance(inst);
+        m_foreground = nullptr;
+        return true;
+    }
+    m_foreground = inst->runtime->blocks_while_foreground() ? nullptr : inst;
     return true;
 }
 

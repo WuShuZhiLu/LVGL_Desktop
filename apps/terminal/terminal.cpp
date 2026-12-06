@@ -962,7 +962,7 @@ void swipe_back()
         show_keyboard(false);
         return;
     }
-    ldesk_app_request_close();
+    ldesk_app_request_home();
 }
 
 void init_swipe()
@@ -977,7 +977,7 @@ void init_swipe()
     cfg.dim_color = c_dim();
     cfg.debug_bg_color = c_surface2();
     cfg.on_back = [] { swipe_back(); };
-    cfg.on_home = [] { ldesk_app_request_close(); };
+    cfg.on_home = [] { ldesk_app_request_home(); };
     g_swipe.init(cfg);
     g_swipe.set_scrolls(g_output_scroll, nullptr);
 }

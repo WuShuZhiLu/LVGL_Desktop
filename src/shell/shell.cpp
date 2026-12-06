@@ -23,6 +23,7 @@
 #include <map>
 
 #include <dirent.h>
+#include <unistd.h>
 
 
 namespace ldesk
@@ -555,6 +556,7 @@ void update_status()
     int capacity = -1;
     bool charging = false;
     bool ac = false;
+    bool battery_present = false;
     if (DIR *dir = opendir("/sys/class/power_supply"))
     {
         while (struct dirent *entry = readdir(dir))
@@ -563,13 +565,16 @@ void update_status()
             if (name == "." || name == "..") continue;
             const std::string base = "/sys/class/power_supply/" + name;
             const std::string type = sys_text(base + "/type");
-            if (type == "Battery")
+            const bool has_capacity = access((base + "/capacity").c_str(), R_OK) == 0;
+            if (type == "Battery" || has_capacity)
             {
+                battery_present = true;
                 const int value = sys_int(base + "/capacity", -1);
                 if (value >= 0) capacity = value;
                 if (sys_text(base + "/status") == "Charging") charging = true;
             }
-            else if (type == "Mains" || type == "USB" || type == "USB_C")
+            else if (type == "Mains" || type == "USB" || type == "USB_C" ||
+                     access((base + "/online").c_str(), R_OK) == 0)
             {
                 if (sys_int(base + "/online", 0) != 0) ac = true;
             }
@@ -585,6 +590,11 @@ void update_status()
             lv_label_set_text(g_shell.batt_status, pct);
             lv_obj_clear_flag(g_shell.batt_status, LV_OBJ_FLAG_HIDDEN);
         }
+        else if (battery_present)
+        {
+            lv_label_set_text(g_shell.batt_status, "--%");
+            lv_obj_clear_flag(g_shell.batt_status, LV_OBJ_FLAG_HIDDEN);
+        }
         else
         {
             lv_obj_add_flag(g_shell.batt_status, LV_OBJ_FLAG_HIDDEN);
@@ -592,7 +602,7 @@ void update_status()
     }
     if (g_shell.power_status != nullptr)
     {
-        const bool external = ac || charging;
+        const bool external = ac || charging || !battery_present;
         if (external)
         {
             lv_label_set_text(g_shell.power_status, "AC");
@@ -995,6 +1005,13 @@ void close_foreground_async(void *)
 extern "C" void ldesk_app_request_close(void)
 {
     /* 在 LVGL 事件回调返回后删除容器/卸载模块,避免删掉正在执行的代码 */
+    lv_async_call(close_foreground_async, nullptr);
+}
+
+extern "C" void ldesk_app_request_home(void)
+{
+    /* inprocess 运行时没有独立进程可挂起,退化为关闭;process 运行时由
+       app-host 自己实现同名符号。 */
     lv_async_call(close_foreground_async, nullptr);
 }
 } /* namespace ldesk */

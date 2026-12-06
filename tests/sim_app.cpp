@@ -59,6 +59,13 @@ extern "C" void ldesk_app_request_close(void)
     printf("sim_app: close requested\n");
 }
 
+extern "C" void ldesk_app_request_home(void)
+{
+    /* Host app tests have no supervisor, so "home" is the same observable
+       action as close. */
+    printf("sim_app: close requested\n");
+}
+
 namespace
 {
 

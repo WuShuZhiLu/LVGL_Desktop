@@ -39,11 +39,18 @@ LDESK_APP_EXPORT int ldesk_app_main(lv_obj_t *parent);
 LDESK_APP_EXPORT void ldesk_app_deinit(void);
 
 /**
- * @brief  请求关闭当前应用
+ * @brief  请求关闭当前应用(窗口 × / exit 命令)
  * @note   app-host 中会结束进程并让 Shell 重新接管;inprocess 中会异步关闭
- *         前台实例。后台/让出模型目前仍需 supervisor,不能只靠这个 API。
+ *         前台实例。
  */
 void ldesk_app_request_close(void);
+
+/**
+ * @brief  请求回到桌面,但保留应用实例在后台运行
+ * @note   app-host 会挂起 LVGL 循环并让出显示/输入,再次点击图标时从当前
+ *         页面和状态继续。inprocess 运行时没有后台进程可保留,会退化为关闭。
+ */
+void ldesk_app_request_home(void);
 
 #ifdef __cplusplus
 }

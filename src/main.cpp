@@ -31,6 +31,7 @@
 using namespace ldesk;
 
 static char **g_restart_argv = nullptr;
+static AppManager *g_app_manager = nullptr;
 
 /**
  * @brief  LVGL tick 来源
@@ -47,6 +48,12 @@ static uint32_t tick_ms()
 static void restart_desktop()
 {
     LDESK_LOGI("display: restarting ldesk to apply the new orientation");
+    /* Suspended app-host processes have already yielded DRM, but they still
+       hold their sockets and memory; terminate them before exec. */
+    if (g_app_manager != nullptr)
+    {
+        g_app_manager->close_all();
+    }
     fflush(nullptr);
     if (g_restart_argv != nullptr)
     {
@@ -146,6 +153,8 @@ int main(int argc, char *argv[])
 
     lv_init();
     lv_tick_set_cb(tick_ms);
+    LDESK_LOGI("render: LVGL software rasterizer, %d draw threads",
+               (int)LV_DRAW_SW_DRAW_UNIT_CNT);
 
     lv_display_t *disp = backend->create_display();
     if (disp == nullptr)
@@ -161,6 +170,13 @@ int main(int argc, char *argv[])
 
     /* 集中输入:在 Shell UI 创建前初始化,以便控件加入默认 focus group */
     InputRouter input;
+    {
+        /* Install the sink before the capture thread starts. */
+        IDisplayBackend *cursor_backend = backend.get();
+        input.set_cursor_sink([cursor_backend](int x, int y, bool visible) {
+            return cursor_backend->set_cursor(x, y, visible);
+        });
+    }
     if (!input.init(conf.input, backend->width(), backend->height(),
                conf.display.rotation))
     {
@@ -176,6 +192,7 @@ int main(int argc, char *argv[])
 
     /* Shell + 应用管理器 */
     AppManager app_manager;
+    g_app_manager = &app_manager;
     app_manager.set_runtime(conf.apps.runtime);
     app_manager.process_runtime().set_context(
         backend.get(), &input, &conf.display, &conf.input);

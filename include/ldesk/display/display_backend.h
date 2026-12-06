@@ -37,6 +37,19 @@ public:
     /** 重新提交当前前台缓冲(应用退出、Shell 接管时恢复旧桌面) */
     virtual void restore() {}
 
+    /**
+     * @brief  用硬件光标平面移动指针
+     * @return true 表示已由硬件接管;false 时调用方回退到 LVGL 软件光标
+     * @note   坐标是逻辑(旋转后)屏幕坐标,由后端负责转换到扫描方向。
+     */
+    virtual bool set_cursor(int x, int y, bool visible)
+    {
+        (void)x;
+        (void)y;
+        (void)visible;
+        return false;
+    }
+
 };
 
 /**

@@ -383,7 +383,8 @@ if(LDESK_BUILD_SIM)
     target_include_directories(ldesk_sim PRIVATE include app-sdk/include)
     target_link_libraries(ldesk_sim PRIVATE
         -Wl,--whole-archive lvgl::lvgl -Wl,--no-whole-archive
-        cjson inih zlog_s ldesk_log ldesk_image ldesk_png ldesk_ui ldesk_input_core
+        cjson inih zlog_s ldesk_log ldesk_display ldesk_image ldesk_png
+        ldesk_ui ldesk_input_core
         ldesk_settings ldesk_i18n ldesk_theme ldesk_backlight ldesk_sysinfo
         Threads::Threads ${CMAKE_DL_LIBS}
     )

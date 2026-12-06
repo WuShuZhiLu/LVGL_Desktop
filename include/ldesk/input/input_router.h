@@ -72,6 +72,17 @@ public:
         m_app_sink = std::move(sink);
     }
 
+    /**
+     * @brief  设置硬件光标回调
+     * @return 回调返回 true 表示显示后端已接管光标;false 时保留 LVGL 光标
+     * @note   回调在采集线程调用,必须只做短小的 DRM ioctl,不能渲染。
+     */
+    void set_cursor_sink(std::function<bool(int, int, bool)> sink)
+    {
+        m_cursor_sink = std::move(sink);
+        m_hw_cursor.store(0);
+    }
+
 private:
     static void pointer_read_cb(lv_indev_t *indev, lv_indev_data_t *data);
     static void keypad_read_cb(lv_indev_t *indev, lv_indev_data_t *data);
@@ -109,6 +120,8 @@ private:
     lv_indev_state_t m_key_state = LV_INDEV_STATE_RELEASED;
 
     std::function<void(const InputEvent &)> m_app_sink;
+    std::function<bool(int, int, bool)> m_cursor_sink;
+    std::atomic<int> m_hw_cursor{0}; ///< 0 未探测,1 硬件, -1 回退 LVGL
     int m_debug_count = 0;
 };
 

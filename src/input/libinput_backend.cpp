@@ -191,6 +191,27 @@ bool LibinputInputBackend::load_api()
     return false;
 }
 
+void LibinputInputBackend::refresh_capabilities()
+{
+    m_has_touch = false;
+    m_has_mouse = false;
+    m_has_keyboard = false;
+    for (const auto &item : m_caps)
+    {
+        const unsigned caps = item.second;
+        if (caps & (1U << LIBINPUT_DEVICE_CAP_TOUCH)) m_has_touch = true;
+        if ((caps & (1U << LIBINPUT_DEVICE_CAP_POINTER)) &&
+            !(caps & (1U << LIBINPUT_DEVICE_CAP_TOUCH)))
+        {
+            m_has_mouse = true;
+        }
+        if (caps & (1U << LIBINPUT_DEVICE_CAP_KEYBOARD))
+        {
+            m_has_keyboard = true;
+        }
+    }
+}
+
 bool LibinputInputBackend::add_device(const std::string &path)
 {
     for (const auto &item : m_added)
@@ -199,29 +220,40 @@ bool LibinputInputBackend::add_device(const std::string &path)
     }
     libinput_device *device = m_api->path_add_device(m_context, path.c_str());
     if (device == nullptr) return false;
-    if (m_api->device_get_sysname != nullptr)
-    {
-        const char *sysname = m_api->device_get_sysname(device);
-        if (sysname != nullptr) m_added[sysname] = path;
-    }
-    const bool touch = m_api->device_has_capability(
-        device, LIBINPUT_DEVICE_CAP_TOUCH) != 0;
-    if (touch)
-    {
-        m_has_touch = true;
-    }
-    if (!touch && m_api->device_has_capability(device, LIBINPUT_DEVICE_CAP_POINTER))
-    {
-        m_has_mouse = true;
-    }
+    unsigned caps = 0;
+    if (m_api->device_has_capability(device, LIBINPUT_DEVICE_CAP_TOUCH))
+        caps |= 1U << LIBINPUT_DEVICE_CAP_TOUCH;
+    if (m_api->device_has_capability(device, LIBINPUT_DEVICE_CAP_POINTER))
+        caps |= 1U << LIBINPUT_DEVICE_CAP_POINTER;
     if (m_api->device_has_capability(device, LIBINPUT_DEVICE_CAP_KEYBOARD))
+        caps |= 1U << LIBINPUT_DEVICE_CAP_KEYBOARD;
+
+    const char *sysname = m_api->device_get_sysname != nullptr
+                              ? m_api->device_get_sysname(device) : nullptr;
+    if (sysname != nullptr)
     {
-        m_has_keyboard = true;
+        m_added[sysname] = path;
+        m_caps[sysname] = caps;
+        refresh_capabilities();
     }
-    if (m_api->device_get_sysname != nullptr)
+    else
     {
-        LDESK_LOGI("input: libinput device %s (%s)", path.c_str(),
-                   m_api->device_get_sysname(device));
+        /* No sysname means the device cannot be matched on removal; keep the
+           positive capability bits at least for the initial session. */
+        if (caps & (1U << LIBINPUT_DEVICE_CAP_TOUCH)) m_has_touch = true;
+        if ((caps & (1U << LIBINPUT_DEVICE_CAP_POINTER)) &&
+            !(caps & (1U << LIBINPUT_DEVICE_CAP_TOUCH)))
+        {
+            m_has_mouse = true;
+        }
+        if (caps & (1U << LIBINPUT_DEVICE_CAP_KEYBOARD))
+        {
+            m_has_keyboard = true;
+        }
+    }
+    if (sysname != nullptr)
+    {
+        LDESK_LOGI("input: libinput device %s (%s)", path.c_str(), sysname);
     }
     return true;
 }
@@ -372,7 +404,12 @@ void LibinputInputBackend::handle_event(void *raw, InputEvent *events, int max,
             if (m_api->device_get_sysname != nullptr)
             {
                 const char *sysname = m_api->device_get_sysname(device);
-                if (sysname != nullptr) m_added.erase(sysname);
+                if (sysname != nullptr)
+                {
+                    m_added.erase(sysname);
+                    m_caps.erase(sysname);
+                    refresh_capabilities();
+                }
             }
             break;
         }
@@ -380,12 +417,20 @@ void LibinputInputBackend::handle_event(void *raw, InputEvent *events, int max,
         {
             libinput_device *device = m_api->event_get_device(event);
             if (device == nullptr) break;
-            if (m_api->device_has_capability(device, LIBINPUT_DEVICE_CAP_TOUCH))
-                m_has_touch = true;
-            if (m_api->device_has_capability(device, LIBINPUT_DEVICE_CAP_POINTER))
-                m_has_mouse = true;
-            if (m_api->device_has_capability(device, LIBINPUT_DEVICE_CAP_KEYBOARD))
-                m_has_keyboard = true;
+            const char *sysname = m_api->device_get_sysname != nullptr
+                                      ? m_api->device_get_sysname(device) : nullptr;
+            if (sysname != nullptr)
+            {
+                unsigned caps = 0;
+                if (m_api->device_has_capability(device, LIBINPUT_DEVICE_CAP_TOUCH))
+                    caps |= 1U << LIBINPUT_DEVICE_CAP_TOUCH;
+                if (m_api->device_has_capability(device, LIBINPUT_DEVICE_CAP_POINTER))
+                    caps |= 1U << LIBINPUT_DEVICE_CAP_POINTER;
+                if (m_api->device_has_capability(device, LIBINPUT_DEVICE_CAP_KEYBOARD))
+                    caps |= 1U << LIBINPUT_DEVICE_CAP_KEYBOARD;
+                m_caps[sysname] = caps;
+                refresh_capabilities();
+            }
             break;
         }
         case LIBINPUT_EVENT_TOUCH_DOWN:
@@ -549,6 +594,8 @@ void LibinputInputBackend::deinit()
     m_has_mouse = false;
     m_has_keyboard = false;
     m_has_touch = false;
+    m_added.clear();
+    m_caps.clear();
 }
 
 } /* namespace ldesk */

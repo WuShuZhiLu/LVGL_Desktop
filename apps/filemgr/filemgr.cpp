@@ -1244,7 +1244,7 @@ void history_back()
 {
     if (g.history_index <= 0)
     {
-        if (g.m.compact) ldesk_app_request_close();
+        if (g.m.compact) ldesk_app_request_home();
         return;
     }
     g.history_index--;
@@ -3529,7 +3529,7 @@ void init_swipe(int width, int height)
     cfg.debug_bg_color = c_surface2();
     cfg.can_start = [] { return g_overlay == nullptr; };
     cfg.on_back = [] { history_back(); };
-    cfg.on_home = [] { ldesk_app_request_close(); };
+    cfg.on_home = [] { ldesk_app_request_home(); };
     g_swipe.init(cfg);
 }
 

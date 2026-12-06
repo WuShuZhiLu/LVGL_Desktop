@@ -9,6 +9,7 @@
 #include <ldesk/display/display_backend.h>
 
 #include <cstdint>
+#include <mutex>
 
 extern "C" {
 #include <xf86drm.h>
@@ -39,6 +40,7 @@ public:
     void yield() override;
     void acquire() override;
     void restore() override;
+    bool set_cursor(int x, int y, bool visible) override;
 
 private:
     struct Buffer
@@ -51,6 +53,8 @@ private:
     };
 
     bool select_connector(const ConfDisplay &conf);
+    bool init_cursor_plane();
+    void destroy_cursor_plane();
     bool alloc_buffer(Buffer &buf);
     void destroy_buffer(Buffer &buf);
     bool wait_flip(int timeout_ms = 1000);
@@ -64,6 +68,7 @@ private:
     int m_fd = -1;
     uint32_t m_crtc_id = 0;
     uint32_t m_conn_id = 0;
+    int m_crtc_index = -1;
 
     Buffer m_bufs[2];
     int m_front = 0;
@@ -95,6 +100,21 @@ private:
     void *m_draw_buf = nullptr;
     void *m_rot_buf = nullptr;
     size_t m_rot_cap = 0;
+
+    /* Hardware cursor: a dedicated ARGB plane moved without a page flip. */
+    std::mutex m_cursor_mutex;
+    uint32_t m_cursor_plane = 0;
+    uint32_t m_cursor_fb = 0;
+    uint32_t m_cursor_handle = 0;
+    uint32_t m_cursor_pitch = 0;
+    uint32_t m_cursor_size = 0;
+    void *m_cursor_map = nullptr;
+    int m_cursor_hotspot_x = 0;
+    int m_cursor_hotspot_y = 0;
+    int m_cursor_x = -1;
+    int m_cursor_y = -1;
+    bool m_cursor_visible = false;
+    bool m_cursor_failed = false;
 };
 
 } /* namespace ldesk */

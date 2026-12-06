@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <dlfcn.h>
 #include <string>
+#include <sys/socket.h>
 #include <unistd.h>
 
 extern "C" const char *ldesk_app_tr(const char *key)
@@ -84,6 +85,7 @@ namespace
 
 volatile sig_atomic_t g_running = 1;
 volatile sig_atomic_t g_close_requested = 0;
+volatile sig_atomic_t g_home_requested = 0;
 bool g_closing = false;
 int g_exit_fd = -1;
 void *g_handle = nullptr;
@@ -200,29 +202,24 @@ namespace
 
 bool write_byte(int fd, char value)
 {
+    if (fd < 0) return false;
     ssize_t written;
     do
     {
-        written = write(fd, &value, 1);
-    } while (written < 0 && errno == EINTR);
+        written = send(fd, &value, 1, MSG_NOSIGNAL);
+    } while (written < 0 && errno == EINTR && g_running);
     return written == 1;
 }
 
-/* Drop DRM master and keep the process (and its framebuffers) alive until the
-   Shell has switched the scanout back to its own frame. */
-void hand_back_display(ldesk::IDisplayBackend *backend)
+bool read_byte(int fd, char &value)
 {
-    if (g_exit_fd < 0) return;
-    if (backend != nullptr) backend->yield();
-    write_byte(g_exit_fd, 'R');
-    char ack = 0;
+    if (fd < 0) return false;
     ssize_t got;
     do
     {
-        got = read(g_exit_fd, &ack, 1);
-    } while (got < 0 && errno == EINTR);
-    close(g_exit_fd);
-    g_exit_fd = -1;
+        got = recv(fd, &value, 1, 0);
+    } while (got < 0 && errno == EINTR && g_running);
+    return got == 1;
 }
 
 } /* namespace */
@@ -230,6 +227,11 @@ void hand_back_display(ldesk::IDisplayBackend *backend)
 extern "C" void ldesk_app_request_close(void)
 {
     if (!g_closing) g_close_requested = 1;
+}
+
+extern "C" void ldesk_app_request_home(void)
+{
+    if (!g_closing) g_home_requested = 1;
 }
 
 int main()
@@ -297,6 +299,8 @@ int main()
 
     lv_init();
     lv_tick_set_cb(tick_ms);
+    LDESK_LOGI("render: LVGL software rasterizer, %d draw threads",
+               (int)LV_DRAW_SW_DRAW_UNIT_CNT);
     lv_display_t *disp = backend->create_display();
     if (disp == nullptr)
     {
@@ -310,6 +314,12 @@ int main()
 
     ldesk::InputRouter router;
     const bool sim_mode = getenv("LDESK_APP_HOST_SIM") != nullptr;
+    {
+        ldesk::IDisplayBackend *cursor_backend = backend.get();
+        router.set_cursor_sink([cursor_backend](int x, int y, bool visible) {
+            return cursor_backend->set_cursor(x, y, visible);
+        });
+    }
     if (!sim_mode && !router.init(input, backend->width(), backend->height(),
                    display.rotation))
     {
@@ -353,10 +363,47 @@ int main()
         LDESK_LOGD("app-host: intro animation done");
     }
     const uint32_t sim_exit_ms = (uint32_t)env_int("LDESK_APP_HOST_SIM_EXIT_MS", 4000);
+    const uint32_t sim_home_ms = (uint32_t)env_int("LDESK_APP_HOST_SIM_HOME_MS", 0);
     const auto sim_start = std::chrono::steady_clock::now();
+    auto active_start = sim_start;
     int sim_frame = 0;
+    bool active = true;
+    bool display_owned = true;
+
     while (g_running)
     {
+        if (!active)
+        {
+            /* Background: the Shell owns DRM/input and this process keeps its
+               LVGL widget tree and app state.  G resumes, Q terminates. */
+            char command = 0;
+            if (!read_byte(g_exit_fd, command))
+            {
+                break;
+            }
+            if (command == 'Q')
+            {
+                break;
+            }
+            if (command != 'G')
+            {
+                continue;
+            }
+            backend->acquire();
+            display_owned = true;
+            if (!sim_mode &&
+                !router.resume(input, backend->width(), backend->height(),
+                               display.rotation))
+            {
+                LDESK_LOGW("app-host: input resume failed, continuing");
+            }
+            backend->restore();
+            active = true;
+            active_start = std::chrono::steady_clock::now();
+            LDESK_LOGI("app-host: resumed");
+            continue;
+        }
+
         if (sim_mode &&
             std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - sim_start).count() >=
@@ -370,6 +417,48 @@ int main()
             g_close_requested = 2;
         }
         if (g_close_requested == 2) break;
+
+        /* Host-only lifecycle check: let a scripted app-host go home after a
+           short active period, then resume on the next G command. */
+        if (sim_home_ms > 0)
+        {
+            const auto active_ms =
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - active_start).count();
+            if (active_ms >= (long long)sim_home_ms)
+            {
+                ldesk_app_request_home();
+            }
+        }
+
+        if (g_home_requested == 1)
+        {
+            g_home_requested = 0;
+            if (!sim_mode)
+            {
+                router.suspend();
+            }
+            if (display_owned)
+            {
+                backend->yield();
+                display_owned = false;
+            }
+            if (!write_byte(g_exit_fd, 'R'))
+            {
+                g_running = 0;
+                break;
+            }
+            char ack = 0;
+            if (!read_byte(g_exit_fd, ack))
+            {
+                g_running = 0;
+                break;
+            }
+            active = false;
+            LDESK_LOGI("app-host: suspended in background");
+            continue;
+        }
+
         if (sim_mode)
         {
             LDESK_LOGD("app-host: frame %d begin", sim_frame);
@@ -397,7 +486,30 @@ int main()
     {
         LDESK_LOGI("app-host: loop exited");
     }
-    hand_back_display(backend.get());
+
+    if (active)
+    {
+        /* App-initiated close: hand the scanout back, then wait for the Shell
+           to acknowledge before tearing the widget tree down. */
+        if (!sim_mode)
+        {
+            router.suspend();
+        }
+        if (display_owned)
+        {
+            backend->yield();
+        }
+        if (write_byte(g_exit_fd, 'X'))
+        {
+            char ack = 0;
+            read_byte(g_exit_fd, ack);
+        }
+    }
+    if (g_exit_fd >= 0)
+    {
+        close(g_exit_fd);
+        g_exit_fd = -1;
+    }
 
     if (g_handle != nullptr)
     {

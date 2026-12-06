@@ -33,6 +33,9 @@ struct AppInstance
     void *handle = nullptr;              ///< 运行时私有句柄(dlopen 句柄等)
     lv_obj_t *container = nullptr;       ///< 应用内容容器(仅进程内运行时使用)
     bool running = false;                ///< 应用入口已成功执行
+    int control_fd = -1;                 ///< 进程运行时控制 socket
+    int pid = -1;                        ///< app-host 进程号
+    bool suspended = false;              ///< app-host 已让出显示/输入,等待恢复
 };
 
 /**

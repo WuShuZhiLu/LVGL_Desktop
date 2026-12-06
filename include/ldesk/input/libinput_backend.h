@@ -36,6 +36,7 @@ private:
     bool load_api();
     bool add_device(const std::string &path);
     void scan_auto_devices();
+    void refresh_capabilities();
     void handle_event(void *event, InputEvent *events, int max, int &count);
 
     LibinputApi *m_api = nullptr;
@@ -59,6 +60,7 @@ private:
     bool m_has_keyboard = false;
     bool m_has_touch = false;
     std::map<std::string, std::string> m_added;  ///< sysname -> 已添加的设备路径
+    std::map<std::string, unsigned> m_caps;      ///< sysname -> 能力位
     int m_inotify_fd = -1;                       ///< /dev/input 热插拔通知
     bool m_scan_pending = false;
     uint32_t m_last_scan_ms = 0;                 ///< inotify 不可用时的回退节流

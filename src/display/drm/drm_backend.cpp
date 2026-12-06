@@ -107,6 +107,78 @@ bool rotate32_tiled(const uint8_t *src, uint8_t *dst, int32_t sw, int32_t sh,
     return true;
 }
 
+/* The pointer bitmap is deliberately small and is uploaded once; moving it is
+ * a single drmModeSetPlane ioctl, independent of LVGL's render cadence. */
+constexpr int kCursorW = 11;
+constexpr int kCursorH = 16;
+constexpr int kCursorPlaneSize = 64;
+
+const char *const kCursorShape[kCursorH] = {
+    "#..........", "##.........", "#o#........", "#oo#.......", "#ooo#......",
+    "#oooo#.....", "#ooooo#....", "#oooooo#...", "#ooooooo#..", "#oooo####..",
+    "#oo#oo#....", "#o#.#oo#...", "##..#oo#...", "#....#oo#..",
+    ".....#oo#..", "......##...",
+};
+
+void turn_cursor(int rotation, int &w, int &h, int &hotspot_x, int &hotspot_y)
+{
+    w = kCursorW;
+    h = kCursorH;
+    hotspot_x = 0;
+    hotspot_y = 0;
+    switch (rotation)
+    {
+    case 90:  /* logical -> physical: 90 degrees clockwise */
+        w = kCursorH;
+        h = kCursorW;
+        hotspot_x = kCursorH - 1;
+        hotspot_y = 0;
+        break;
+    case 180:
+        hotspot_x = kCursorW - 1;
+        hotspot_y = kCursorH - 1;
+        break;
+    case 270: /* 90 degrees counter-clockwise */
+        w = kCursorH;
+        h = kCursorW;
+        hotspot_x = 0;
+        hotspot_y = kCursorW - 1;
+        break;
+    default:
+        break;
+    }
+}
+
+void draw_cursor_shape(uint32_t *dst, int stride, int rotation)
+{
+    int out_w = 0, out_h = 0, hotspot_x = 0, hotspot_y = 0;
+    turn_cursor(rotation, out_w, out_h, hotspot_x, hotspot_y);
+    (void)hotspot_x;
+    (void)hotspot_y;
+    for (int sy = 0; sy < kCursorH; sy++)
+    {
+        for (int sx = 0; sx < kCursorW; sx++)
+        {
+            const char c = kCursorShape[sy][sx];
+            if (c == '.') continue;
+            const uint32_t pixel = c == '#' ? 0xff000000U : 0xffffffffU;
+            int dx = sx;
+            int dy = sy;
+            switch (rotation)
+            {
+            case 90:  dx = kCursorH - 1 - sy; dy = sx; break;
+            case 180: dx = kCursorW - 1 - sx; dy = kCursorH - 1 - sy; break;
+            case 270: dx = sy; dy = kCursorW - 1 - sx; break;
+            default: break;
+            }
+            if (dx >= 0 && dy >= 0 && dx < out_w && dy < out_h)
+            {
+                dst[(size_t)dy * stride + dx] = pixel;
+            }
+        }
+    }
+}
+
 } /* namespace */
 
 bool DrmDisplayBackend::init(const ConfDisplay &conf)
@@ -154,6 +226,7 @@ bool DrmDisplayBackend::init(const ConfDisplay &conf)
 
     m_front = 0;
     m_back = 1;
+    init_cursor_plane();
     const char *stats = getenv("LDESK_DRM_STATS");
     m_stats_enabled = stats != nullptr && strcmp(stats, "1") == 0;
     LDESK_LOGI("%s %ux%u@%uHz crtc=%u stride=%u dpi=%d rotation=%d double-buffer",
@@ -196,6 +269,7 @@ void DrmDisplayBackend::deinit()
     if (m_fd >= 0)
     {
         wait_flip();
+        destroy_cursor_plane();
         destroy_buffer(m_bufs[0]);
         destroy_buffer(m_bufs[1]);
         close(m_fd);
@@ -221,6 +295,17 @@ void DrmDisplayBackend::yield()
 {
     if (m_fd >= 0)
     {
+        {
+            const std::lock_guard<std::mutex> lock(m_cursor_mutex);
+            if (m_cursor_plane != 0 && m_cursor_visible)
+            {
+                drmModeSetPlane(m_fd, m_cursor_plane, m_crtc_id, 0, 0,
+                                0, 0, 0, 0, 0, 0, 0, 0);
+                m_cursor_visible = false;
+                m_cursor_x = -1;
+                m_cursor_y = -1;
+            }
+        }
         wait_flip(300);
         if (drmDropMaster(m_fd) != 0)
         {
@@ -237,6 +322,16 @@ void DrmDisplayBackend::acquire()
         {
             LDESK_LOGE("drmSetMaster failed: %s", strerror(errno));
         }
+        const std::lock_guard<std::mutex> lock(m_cursor_mutex);
+        if (m_cursor_plane != 0)
+        {
+            /* Clear a cursor plane left enabled by a crashed app-host. */
+            drmModeSetPlane(m_fd, m_cursor_plane, m_crtc_id, 0, 0,
+                            0, 0, 0, 0, 0, 0, 0, 0);
+        }
+        m_cursor_visible = false;
+        m_cursor_x = -1;
+        m_cursor_y = -1;
     }
 }
 
@@ -249,6 +344,240 @@ void DrmDisplayBackend::restore()
     {
         drm_fail("restore crtc");
     }
+}
+
+bool DrmDisplayBackend::init_cursor_plane()
+{
+    if (m_fd < 0 || m_crtc_index < 0) return false;
+
+    drmModePlaneRes *planes = drmModeGetPlaneResources(m_fd);
+    if (planes == nullptr)
+    {
+        LDESK_LOGW("drm: no hardware cursor (plane resources unavailable)");
+        return false;
+    }
+
+    uint32_t best_plane = 0;
+    int best_score = 0;
+    bool best_is_cursor = false;
+    for (uint32_t i = 0; i < planes->count_planes; i++)
+    {
+        const uint32_t id = planes->planes[i];
+        drmModePlane *plane = drmModeGetPlane(m_fd, id);
+        if (plane == nullptr) continue;
+        const bool matches_crtc =
+            (plane->possible_crtcs & (1U << m_crtc_index)) != 0;
+        bool has_argb = false;
+        for (uint32_t f = 0; f < plane->count_formats; f++)
+        {
+            if (plane->formats[f] == DRM_FORMAT_ARGB8888)
+            {
+                has_argb = true;
+                break;
+            }
+        }
+
+        int score = 0;
+        bool is_cursor = false;
+        if (matches_crtc && has_argb)
+        {
+            drmModeObjectProperties *props =
+                drmModeObjectGetProperties(m_fd, id, DRM_MODE_OBJECT_PLANE);
+            if (props != nullptr)
+            {
+                for (uint32_t p = 0; p < props->count_props; p++)
+                {
+                    drmModePropertyRes *prop =
+                        drmModeGetProperty(m_fd, props->props[p]);
+                    if (prop == nullptr) continue;
+                    if (strcmp(prop->name, "type") == 0)
+                    {
+                        const uint64_t type = props->prop_values[p];
+                        if (type == DRM_PLANE_TYPE_CURSOR)
+                        {
+                            score = 2;
+                            is_cursor = true;
+                        }
+                        else if (type == DRM_PLANE_TYPE_OVERLAY)
+                        {
+                            score = 1;
+                        }
+                    }
+                    drmModeFreeProperty(prop);
+                }
+                drmModeFreeObjectProperties(props);
+            }
+        }
+        drmModeFreePlane(plane);
+        if (score > best_score)
+        {
+            best_score = score;
+            best_plane = id;
+            best_is_cursor = is_cursor;
+        }
+    }
+    drmModeFreePlaneResources(planes);
+    if (best_plane == 0)
+    {
+        LDESK_LOGW("drm: no hardware cursor plane, using LVGL cursor");
+        m_cursor_failed = true;
+        return false;
+    }
+
+    drm_mode_create_dumb req = {};
+    req.width = kCursorPlaneSize;
+    req.height = kCursorPlaneSize;
+    req.bpp = 32;
+    if (drmIoctl(m_fd, DRM_IOCTL_MODE_CREATE_DUMB, &req) != 0)
+    {
+        LDESK_LOGW("drm: cursor buffer alloc failed: %s", strerror(errno));
+        m_cursor_failed = true;
+        return false;
+    }
+    m_cursor_handle = req.handle;
+    m_cursor_pitch = req.pitch;
+    m_cursor_size = req.size;
+
+    drm_mode_map_dumb map_req = {};
+    map_req.handle = m_cursor_handle;
+    if (drmIoctl(m_fd, DRM_IOCTL_MODE_MAP_DUMB, &map_req) != 0)
+    {
+        LDESK_LOGW("drm: cursor map failed: %s", strerror(errno));
+        destroy_cursor_plane();
+        m_cursor_failed = true;
+        return false;
+    }
+    m_cursor_map = mmap(nullptr, m_cursor_size, PROT_READ | PROT_WRITE,
+                        MAP_SHARED, m_fd, map_req.offset);
+    if (m_cursor_map == MAP_FAILED)
+    {
+        m_cursor_map = nullptr;
+        LDESK_LOGW("drm: cursor mmap failed: %s", strerror(errno));
+        destroy_cursor_plane();
+        m_cursor_failed = true;
+        return false;
+    }
+    memset(m_cursor_map, 0, m_cursor_size);
+    draw_cursor_shape(static_cast<uint32_t *>(m_cursor_map),
+                      (int)(m_cursor_pitch / 4), m_rotation);
+
+    uint32_t handles[4] = { m_cursor_handle, 0, 0, 0 };
+    uint32_t pitches[4] = { m_cursor_pitch, 0, 0, 0 };
+    uint32_t offsets[4] = { 0, 0, 0, 0 };
+    if (drmModeAddFB2(m_fd, kCursorPlaneSize, kCursorPlaneSize,
+                      DRM_FORMAT_ARGB8888, handles, pitches, offsets,
+                      &m_cursor_fb, 0) != 0)
+    {
+        LDESK_LOGW("drm: cursor framebuffer failed: %s", strerror(errno));
+        destroy_cursor_plane();
+        m_cursor_failed = true;
+        return false;
+    }
+
+    m_cursor_plane = best_plane;
+    int unused_w = 0, unused_h = 0;
+    turn_cursor(m_rotation, unused_w, unused_h, m_cursor_hotspot_x,
+                m_cursor_hotspot_y);
+    (void)unused_w;
+    (void)unused_h;
+    LDESK_LOGI("drm: hardware cursor plane %u (%s, %dx%d)",
+               m_cursor_plane, best_is_cursor ? "cursor" : "overlay",
+               kCursorPlaneSize, kCursorPlaneSize);
+    return true;
+}
+
+void DrmDisplayBackend::destroy_cursor_plane()
+{
+    if (m_fd >= 0 && m_cursor_plane != 0)
+    {
+        drmModeSetPlane(m_fd, m_cursor_plane, m_crtc_id, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 0);
+    }
+    m_cursor_visible = false;
+    if (m_fd >= 0 && m_cursor_fb != 0)
+    {
+        drmModeRmFB(m_fd, m_cursor_fb);
+        m_cursor_fb = 0;
+    }
+    if (m_cursor_map != nullptr)
+    {
+        munmap(m_cursor_map, m_cursor_size);
+        m_cursor_map = nullptr;
+    }
+    if (m_fd >= 0 && m_cursor_handle != 0)
+    {
+        drm_mode_destroy_dumb req = {};
+        req.handle = m_cursor_handle;
+        drmIoctl(m_fd, DRM_IOCTL_MODE_DESTROY_DUMB, &req);
+        m_cursor_handle = 0;
+    }
+    m_cursor_plane = 0;
+}
+
+bool DrmDisplayBackend::set_cursor(int x, int y, bool visible)
+{
+    if (m_fd < 0 || m_cursor_plane == 0 || m_cursor_failed) return false;
+
+    const std::lock_guard<std::mutex> lock(m_cursor_mutex);
+    if (!visible)
+    {
+        if (!m_cursor_visible) return true;
+        if (drmModeSetPlane(m_fd, m_cursor_plane, m_crtc_id, 0, 0,
+                            0, 0, 0, 0, 0, 0, 0, 0) != 0)
+        {
+            return false;
+        }
+        m_cursor_visible = false;
+        m_cursor_x = -1;
+        m_cursor_y = -1;
+        return true;
+    }
+
+    if (m_cursor_visible && x == m_cursor_x && y == m_cursor_y)
+    {
+        return true;
+    }
+
+    int px = x;
+    int py = y;
+    switch (m_rotation)
+    {
+    case 90:  px = m_width - 1 - y; py = x; break;
+    case 180: px = m_width - 1 - x; py = m_height - 1 - y; break;
+    case 270: px = y; py = m_height - 1 - x; break;
+    default: break;
+    }
+
+    int crtc_x = px - m_cursor_hotspot_x;
+    int crtc_y = py - m_cursor_hotspot_y;
+    int rc = drmModeSetPlane(m_fd, m_cursor_plane, m_crtc_id, m_cursor_fb, 0,
+                             crtc_x, crtc_y, kCursorPlaneSize, kCursorPlaneSize,
+                             0, 0, kCursorPlaneSize << 16,
+                             kCursorPlaneSize << 16);
+    if (rc != 0)
+    {
+        /* Some drivers reject a plane that extends past the CRTC edge; retry
+           with the bitmap fully on-screen before giving up. */
+        const int max_x = std::max(0, m_width - kCursorPlaneSize);
+        const int max_y = std::max(0, m_height - kCursorPlaneSize);
+        crtc_x = std::clamp(crtc_x, 0, max_x);
+        crtc_y = std::clamp(crtc_y, 0, max_y);
+        rc = drmModeSetPlane(m_fd, m_cursor_plane, m_crtc_id, m_cursor_fb, 0,
+                             crtc_x, crtc_y, kCursorPlaneSize, kCursorPlaneSize,
+                             0, 0, kCursorPlaneSize << 16,
+                             kCursorPlaneSize << 16);
+    }
+    if (rc != 0)
+    {
+        LDESK_LOGW("drm: hardware cursor update failed: %s", strerror(errno));
+        m_cursor_failed = true;
+        m_cursor_plane = 0;
+        return false;
+    }
+    m_cursor_visible = true;
+    m_cursor_x = x;
+    m_cursor_y = y;
+    return true;
 }
 
 bool DrmDisplayBackend::select_connector(const ConfDisplay &conf)
@@ -385,6 +714,15 @@ bool DrmDisplayBackend::select_connector(const ConfDisplay &conf)
     m_rotation = (conf.rotation / 90) % 4 * 90;
     const bool ok = (m_crtc_id != 0);
     if (!ok) drm_fail("no crtc");
+    m_crtc_index = -1;
+    for (int idx = 0; idx < res->count_crtcs; idx++)
+    {
+        if (res->crtcs[idx] == m_crtc_id)
+        {
+            m_crtc_index = idx;
+            break;
+        }
+    }
 
     drmModeFreeConnector(chosen);
     drmModeFreeResources(res);

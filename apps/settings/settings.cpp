@@ -1407,7 +1407,7 @@ void swipe_back()
     }
     else
     {
-        ldesk_app_request_close();
+        ldesk_app_request_home();
     }
 }
 
@@ -1423,7 +1423,7 @@ void init_swipe()
     cfg.dim_color = col_dim();
     cfg.debug_bg_color = col_surface2();
     cfg.on_back = [] { swipe_back(); };
-    cfg.on_home = [] { ldesk_app_request_close(); };
+    cfg.on_home = [] { ldesk_app_request_home(); };
     g_swipe.init(cfg);
     g_swipe.set_scrolls(g.page_scroll, nullptr);
 }

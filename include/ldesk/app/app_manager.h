@@ -59,6 +59,11 @@ public:
     void close(const std::string &id);
 
     /**
+     * @brief  关闭所有实例(重启/退出前调用)
+     */
+    void close_all();
+
+    /**
      * @brief  置前台:隐藏原前台,显示目标
      */
     bool foreground(const std::string &id);

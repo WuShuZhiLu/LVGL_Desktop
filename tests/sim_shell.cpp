@@ -5,6 +5,8 @@
 #include <ldesk/app/app_manager.h>
 #include <ldesk/core/conf.h>
 #include <ldesk/core/log.h>
+#include <ldesk/display/sim_display_backend.h>
+#include <ldesk/input/input_router.h>
 #include <ldesk/shell/shell.h>
 #include <ldesk/settings.h>
 #include <ldesk/i18n.h>
@@ -137,8 +139,33 @@ int main(int argc, char **argv)
     ldesk_i18n_init("conf/lang", ldesk_settings_get("i18n.locale", "zh_CN"));
     ldesk_theme_load(nullptr);
 
+    const bool process_mode =
+        getenv("LDESK_SIM_RUNTIME") != nullptr &&
+        strcmp(getenv("LDESK_SIM_RUNTIME"), "process") == 0;
+
+    ldesk::SimDisplayBackend sim_backend;
+    ldesk::InputRouter input_router;
+    ldesk::ConfDisplay display_conf;
+    display_conf.backend = "sim";
+    display_conf.width = g_width;
+    display_conf.height = g_height;
+    display_conf.rotation = 0;
+    if (process_mode)
+    {
+        sim_backend.init(display_conf);
+        input_router.init(conf.input, g_width, g_height, 0);
+        setenv("LDESK_APP_HOST", "build-sim/ldesk-app-host", 1);
+        setenv("LDESK_APP_HOST_SIM", "1", 1);
+        setenv("LDESK_APP_HOST_SIM_HOME_MS", "600", 1);
+    }
+
     ldesk::AppManager mgr;
-    mgr.set_runtime("inprocess");
+    mgr.set_runtime(process_mode ? "process" : "inprocess");
+    if (process_mode)
+    {
+        mgr.process_runtime().set_context(&sim_backend, &input_router,
+                                          &display_conf, &conf.input);
+    }
     int count = mgr.scan(app_dir);
     LDESK_LOGI("sim: %d apps", count);
 

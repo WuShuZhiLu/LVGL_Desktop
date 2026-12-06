@@ -14,12 +14,16 @@
 /* 颜色 */
 #define LV_COLOR_DEPTH           32
 
-/* OS/心跳:由 ldesk 主循环驱动,不用 LVGL 内置 OS */
+/* 心跳仍由 ldesk 主循环驱动;LVGL OS 只用于并行绘制工作线程。 */
 #define LV_USE_STDLIB_MALLOC     LV_STDLIB_CLIB
 #define LV_USE_STDLIB_STRING     LV_STDLIB_CLIB
 #define LV_USE_STDLIB_SPRINTF    LV_STDLIB_CLIB
 
-#define LV_USE_OS                LV_OS_NONE
+/* 软件渲染仍走 CPU,但把一帧的绘制任务分给 3 个工作线程,主线程负责
+   输入/LVGL 树和 present。RK3588S 有 8 核,这样比单线程栅格化快得多。 */
+#define LV_USE_OS                LV_OS_PTHREAD
+#define LV_DRAW_SW_DRAW_UNIT_CNT 3
+#define LV_DRAW_THREAD_STACK_SIZE (32 * 1024)
 
 /* 16ms: input read + render at ~60Hz; raise to 33 if a slow panel needs it */
 #define LV_DEF_REFR_PERIOD       16

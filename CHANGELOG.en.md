@@ -37,6 +37,11 @@ Format:
   terminal card under the header. Session rows show the name, working
   directory and close button, with a full-width "New terminal" button at the
   bottom; the 3.5″ compact layout keeps horizontal tabs.
+- Real background apps: going home suspends the app-host LVGL loop and yields
+  DRM/input while keeping the page and terminal/file state alive; tapping the
+  dock icon resumes from that state and the dock dot stays lit. The window ×
+  and `exit` still terminate the process; long-pressing the dock icon closes a
+  background instance.
 
 ### Fixed
 
@@ -76,8 +81,15 @@ Format:
 ### Improved
 
 - The desktop status bar now shows the real network type (Wi-Fi/ETH), battery
-  percentage and AC/charging state, refreshed every 5 s; running apps get an
-  accent dot below their dock icon.
+  percentage and AC/charging state, refreshed every 5 s; without a battery
+  sysfs entry it shows `AC`, and a battery without capacity shows `--%`.
+  Running apps get an accent dot below their dock icon.
+- The pointer prefers a DRM hardware cursor plane moved directly by the input
+  capture thread, so it no longer waits for an LVGL redraw; it falls back to
+  the LVGL cursor when no suitable plane exists.
+- LVGL software rendering now uses three draw threads
+  (`LV_USE_OS=LV_OS_PTHREAD`) while the main thread keeps input and present,
+  shortening frame time on complex pages and animations.
 - Input: an inotify watch on `/dev/input` handles hotplug without periodic
   rescans; pointer motion is coalesced to the latest position each frame,
   removing high-rate mouse lag.

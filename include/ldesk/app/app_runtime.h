@@ -45,6 +45,13 @@ public:
      * @brief  切换前后台(后台应用不参与渲染/输入)
      */
     virtual void set_foreground(AppInstance &inst, bool foreground) = 0;
+
+    /**
+     * @brief  置前台是否会一直占用显示,直到应用回到桌面
+     * @note   process 运行时返回 true:调用 set_foreground(true) 会阻塞,
+     *         应用退到后台后才返回。inprocess 运行时只切换可见性。
+     */
+    virtual bool blocks_while_foreground() const { return false; }
 };
 
 } /* namespace ldesk */

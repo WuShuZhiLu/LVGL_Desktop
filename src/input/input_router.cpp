@@ -119,6 +119,17 @@ bool InputRouter::resume(const ConfInput &conf, int screen_w, int screen_h,
 void InputRouter::start_capture()
 {
     if (m_capture_run.load()) return;
+
+    /* Root installations often start with RLIMIT_RTPRIO=0 even though the
+       kernel allows real-time threads.  Raise both limits before creating the
+       capture thread so SCHED_FIFO / nice -20 can actually take effect. */
+    struct rlimit rt = {};
+    rt.rlim_cur = rt.rlim_max = 99;
+    setrlimit(RLIMIT_RTPRIO, &rt);
+    struct rlimit nice_limit = {};
+    nice_limit.rlim_cur = nice_limit.rlim_max = 40;
+    setrlimit(RLIMIT_NICE, &nice_limit);
+
     m_capture_run = true;
     m_capture_thread = std::thread([this]() { capture_loop(); });
 }
@@ -186,6 +197,28 @@ void InputRouter::capture_loop()
         if (backend == nullptr) break;
         const int count = backend->poll(events, 64, 4);
         if (count <= 0) continue;
+
+        /* Drive a DRM cursor plane straight from the capture thread.  This is
+           independent of LVGL's frame time, so a slow redraw can no longer
+           make the pointer trail behind the physical mouse. */
+        if (m_cursor_sink && m_hw_cursor.load() != -1)
+        {
+            int last_motion = -1;
+            for (int idx = 0; idx < count; idx++)
+            {
+                if (events[idx].kind == InputKind::PointerMotion)
+                {
+                    last_motion = idx;
+                }
+            }
+            if (last_motion >= 0)
+            {
+                const bool ok = m_cursor_sink(events[last_motion].x,
+                                              events[last_motion].y, true);
+                m_hw_cursor.store(ok ? 1 : -1);
+            }
+        }
+
         {
             const std::lock_guard<std::mutex> lock(m_capture_mutex);
             for (int idx = 0; idx < count; idx++) m_capture.push_back(events[idx]);
@@ -200,6 +233,11 @@ void InputRouter::suspend()
        LVGL event callback, and lv_indev_read() still uses the indev after the
        callback returns. Deleting it here is a use-after-free. */
     stop_capture();
+    if (m_cursor_sink && m_hw_cursor.load() == 1)
+    {
+        m_cursor_sink(0, 0, false);
+    }
+    m_hw_cursor.store(0);
     m_backend.reset();
     {
         const std::lock_guard<std::mutex> lock(m_capture_mutex);
@@ -224,7 +262,13 @@ bool InputRouter::has_keyboard() const
 
 void InputRouter::sync_cursor()
 {
-    const bool show = has_mouse();
+    const bool mouse = has_mouse();
+    const bool hardware = m_hw_cursor.load() == 1;
+    if (hardware && !mouse && m_cursor_sink)
+    {
+        m_cursor_sink(0, 0, false);
+    }
+    const bool show = mouse && !hardware;
     if (m_cursor == nullptr || show == m_cursor_shown) return;
     m_cursor_shown = show;
     if (show)
