@@ -77,6 +77,12 @@ Format:
 - The input capture thread now runs at a low real-time priority to reduce
   libinput event lag during heavy UI frames; removed the per-rebuild settings
   root log line.
+- Removing a mouse recomputes device capabilities immediately, so the cursor
+  no longer stays behind; hotplug also refreshes `LDESK_HAS_MOUSE` and
+  `LDESK_HAS_KEYBOARD`.
+- The Settings Wi-Fi password sheet now adapts to the screen (up to 560×440),
+  with a 52 px password field, 20 px keyboard labels and 40 px action buttons
+  for comfortable touch input on the 3.5″ panel.
 
 ### Improved
 

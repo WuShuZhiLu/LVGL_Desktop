@@ -458,7 +458,11 @@ void open_connect_modal(const std::string &ssid, bool secure)
     lv_obj_add_event_cb(overlay, modal_cancel, LV_EVENT_CLICKED, nullptr);
 
     lv_obj_t *sheet = card(overlay);
-    lv_obj_set_size(sheet, 480, 400);
+    /* Leave room for a full-size password field and keyboard on the 3.5"
+       panel; the old 480x400 sheet made the input row feel cramped. */
+    const int sheet_w = std::min(g.display_w - 24, 560);
+    const int sheet_h = std::min(g.display_h - 24, 440);
+    lv_obj_set_size(sheet, sheet_w, sheet_h);
     lv_obj_center(sheet);
     lv_obj_add_flag(sheet, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_pad_all(sheet, 16, 0);
@@ -475,13 +479,14 @@ void open_connect_modal(const std::string &ssid, bool secure)
 
     lv_obj_t *field = lv_textarea_create(sheet);
     lv_obj_set_width(field, lv_pct(100));
-    lv_obj_set_height(field, 38);
+    lv_obj_set_height(field, g.compact ? 52 : 44);
     lv_textarea_set_one_line(field, true);
     lv_textarea_set_password_mode(field, true);
     lv_textarea_set_placeholder_text(field, T("settings.network.password"));
     lv_obj_set_style_bg_color(field, C(col_surface2()), 0);
     lv_obj_set_style_text_color(field, C(col_text()), 0);
-    lv_obj_set_style_text_font(field, font_small(), 0);
+    lv_obj_set_style_text_font(field, font_body(), 0);
+    lv_obj_set_style_pad_left(field, 12, 0);
     lv_obj_set_style_border_width(field, 1, 0);
     lv_obj_set_style_border_color(field, C(col_border()), 0);
     lv_obj_set_style_radius(field, 8, 0);
@@ -494,10 +499,10 @@ void open_connect_modal(const std::string &ssid, bool secure)
 
     lv_obj_t *keyboard = lv_keyboard_create(sheet);
     lv_obj_set_width(keyboard, lv_pct(100));
-    lv_obj_set_height(keyboard, 180);
+    lv_obj_set_height(keyboard, g.compact ? 200 : 180);
     lv_keyboard_set_textarea(keyboard, field);
     lv_obj_set_style_bg_color(keyboard, C(col_surface2()), 0);
-    lv_obj_set_style_text_font(keyboard, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(keyboard, &lv_font_montserrat_20, 0);
     lv_obj_set_style_text_color(keyboard, C(col_text()), 0);
     lv_obj_set_style_radius(keyboard, 8, 0);
     g.modal_keyboard = keyboard;
@@ -511,8 +516,8 @@ void open_connect_modal(const std::string &ssid, bool secure)
                                     col_surface2(), col_text());
     lv_obj_t *join = solid_button(actions, T("settings.network.join"),
                                   col_accent(), 0xffffff);
-    lv_obj_set_height(cancel, 30);
-    lv_obj_set_height(join, 30);
+    lv_obj_set_height(cancel, g.compact ? 40 : 34);
+    lv_obj_set_height(join, g.compact ? 40 : 34);
     lv_obj_add_event_cb(cancel, modal_cancel, LV_EVENT_CLICKED, nullptr);
     lv_obj_add_event_cb(join, modal_join, LV_EVENT_CLICKED, nullptr);
 }
