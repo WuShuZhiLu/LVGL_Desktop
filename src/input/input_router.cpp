@@ -109,6 +109,7 @@ bool InputRouter::resume(const ConfInput &conf, int screen_w, int screen_h,
     m_backend = std::move(libinput);
     m_pointer_state = LV_INDEV_STATE_RELEASED;
     m_key_state = LV_INDEV_STATE_RELEASED;
+    start_cursor();
     start_capture();
     return true;
 }
@@ -139,6 +140,59 @@ void InputRouter::stop_capture()
     if (!m_capture_run.exchange(false)) return;
     m_capture_wake.notify_all();
     if (m_capture_thread.joinable()) m_capture_thread.join();
+}
+
+void InputRouter::start_cursor()
+{
+    if (m_cursor_run.load()) return;
+    m_cursor_run = true;
+    m_cursor_thread = std::thread([this]() { cursor_loop(); });
+}
+
+void InputRouter::stop_cursor()
+{
+    if (!m_cursor_run.exchange(false)) return;
+    m_cursor_wake.notify_all();
+    if (m_cursor_thread.joinable()) m_cursor_thread.join();
+}
+
+/**
+ * @brief 光标线程:合并最新坐标,以独立节奏移动 DRM 光标平面
+ * @note  drmModeSetPlane 可能等到 vblank;它不能阻塞 libinput dispatch。
+ */
+void InputRouter::cursor_loop()
+{
+    pthread_setname_np(pthread_self(), "ldesk-cursor");
+    while (m_cursor_run.load())
+    {
+        int x = 0;
+        int y = 0;
+        bool hide = false;
+        {
+            std::unique_lock<std::mutex> lock(m_cursor_mutex);
+            m_cursor_wake.wait_for(lock, std::chrono::milliseconds(8),
+                                   [this]() {
+                                       return !m_cursor_run.load() ||
+                                              m_pending_cursor_move ||
+                                              m_pending_cursor_hide;
+                                   });
+            if (!m_cursor_run.load()) break;
+            hide = m_pending_cursor_hide;
+            m_pending_cursor_hide = false;
+            x = m_pending_cursor_x;
+            y = m_pending_cursor_y;
+            m_pending_cursor_move = false;
+        }
+        if (!m_cursor_sink) continue;
+        if (hide)
+        {
+            m_cursor_sink(0, 0, false);
+            continue;
+        }
+        if (m_hw_cursor.load() == -1) continue;
+        const bool ok = m_cursor_sink(x, y, true);
+        m_hw_cursor.store(ok ? 1 : -1);
+    }
 }
 
 /**
@@ -198,9 +252,8 @@ void InputRouter::capture_loop()
         const int count = backend->poll(events, 64, 4);
         if (count <= 0) continue;
 
-        /* Drive a DRM cursor plane straight from the capture thread.  This is
-           independent of LVGL's frame time, so a slow redraw can no longer
-           make the pointer trail behind the physical mouse. */
+        /* Hand the latest motion to the cursor thread; libinput dispatch must
+           not wait for a DRM plane ioctl. */
         if (m_cursor_sink && m_hw_cursor.load() != -1)
         {
             int last_motion = -1;
@@ -213,9 +266,13 @@ void InputRouter::capture_loop()
             }
             if (last_motion >= 0)
             {
-                const bool ok = m_cursor_sink(events[last_motion].x,
-                                              events[last_motion].y, true);
-                m_hw_cursor.store(ok ? 1 : -1);
+                {
+                    const std::lock_guard<std::mutex> lock(m_cursor_mutex);
+                    m_pending_cursor_x = events[last_motion].x;
+                    m_pending_cursor_y = events[last_motion].y;
+                    m_pending_cursor_move = true;
+                }
+                m_cursor_wake.notify_one();
             }
         }
 
@@ -233,11 +290,17 @@ void InputRouter::suspend()
        LVGL event callback, and lv_indev_read() still uses the indev after the
        callback returns. Deleting it here is a use-after-free. */
     stop_capture();
+    stop_cursor();
     if (m_cursor_sink && m_hw_cursor.load() == 1)
     {
         m_cursor_sink(0, 0, false);
     }
     m_hw_cursor.store(0);
+    {
+        const std::lock_guard<std::mutex> lock(m_cursor_mutex);
+        m_pending_cursor_move = false;
+        m_pending_cursor_hide = false;
+    }
     m_backend.reset();
     {
         const std::lock_guard<std::mutex> lock(m_capture_mutex);
@@ -266,7 +329,11 @@ void InputRouter::sync_cursor()
     const bool hardware = m_hw_cursor.load() == 1;
     if (hardware && !mouse && m_cursor_sink)
     {
-        m_cursor_sink(0, 0, false);
+        {
+            const std::lock_guard<std::mutex> lock(m_cursor_mutex);
+            m_pending_cursor_hide = true;
+        }
+        m_cursor_wake.notify_one();
     }
     const bool show = mouse && !hardware;
     if (m_cursor == nullptr || show == m_cursor_shown) return;

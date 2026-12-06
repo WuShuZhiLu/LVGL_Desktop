@@ -83,6 +83,16 @@ Format:
 - The Settings Wi-Fi password sheet now adapts to the screen (up to 560×440),
   with a 52 px password field, 20 px keyboard labels and 40 px action buttons
   for comfortable touch input on the 3.5″ panel.
+- The running dot now appears only below the dock icon, not on desktop icons,
+  and uses the prototype's 4–5 px size.
+- The dock long-press close bubble is now a 32 px circle with a downward
+  triangle, theme danger colour and an SVG-style X; its bottom aligns with the
+  dock top instead of covering the icon.
+- The status bar shows a battery glyph with percentage, and a charge glyph with
+  AC; percentage also falls back to `energy_now/energy_full` or
+  `charge_now/charge_full`.
+- Hardware cursor updates moved to a dedicated `ldesk-cursor` thread so a
+  `drmModeSetPlane` vblank wait cannot block libinput capture.
 
 ### Improved
 

@@ -40,6 +40,10 @@
 - 输入采集线程使用低优先级实时调度，降低 UI 重绘期间 libinput 事件处理延迟；移除 settings 每次重建都打印的 root 日志。
 - 鼠标拔出后立即重新计算设备能力，光标和运行状态不再残留；插拔鼠标/键盘时同步更新 `LDESK_HAS_MOUSE`/`LDESK_HAS_KEYBOARD`。
 - 设置 Wi‑Fi 连接弹窗按屏幕自适应（最大 560×440），密码框加高到 52 px、键盘字号 20、按钮 40 px，3.5″ 屏幕触摸输入不再局促。
+- 后台运行圆点只显示在 dock 应用图标下方，不再出现在桌面图标；圆点尺寸按原型改为 4–5 px。
+- dock 长按关闭气泡改为 32 px 圆形 + 下方三角指示，使用主题 danger 色和 SVG 风格 X，气泡底部对齐 dock 顶部而不是覆盖图标。
+- 状态栏电池改为电池图标 + 百分比，供电显示充电图标 + AC；补充 `energy_now/energy_full`、`charge_now/charge_full` 电量兜底。
+- 硬件光标更新移到独立 `ldesk-cursor` 线程，避免 `drmModeSetPlane` 等待 vblank 时阻塞 libinput 采集。
 
 ### 优化
 

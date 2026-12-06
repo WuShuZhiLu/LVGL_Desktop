@@ -93,6 +93,9 @@ private:
     void start_capture();
     void stop_capture();
     void capture_loop();
+    void start_cursor();
+    void stop_cursor();
+    void cursor_loop();
     void dispatch(const InputEvent &event);
 
     std::unique_ptr<IInputBackend> m_backend;
@@ -104,6 +107,17 @@ private:
     std::condition_variable m_capture_wake;    ///< 新事件到达时唤醒 UI 线程
     std::thread m_capture_thread;
     std::atomic<bool> m_capture_run{false};
+
+    /* Cursor plane ioctls can wait for vblank.  Keep them off the libinput
+       capture thread so dispatch never blocks on DRM. */
+    std::thread m_cursor_thread;
+    std::atomic<bool> m_cursor_run{false};
+    std::mutex m_cursor_mutex;
+    std::condition_variable m_cursor_wake;
+    int m_pending_cursor_x = 0;
+    int m_pending_cursor_y = 0;
+    bool m_pending_cursor_move = false;
+    bool m_pending_cursor_hide = false;
 
     lv_indev_t *m_pointer = nullptr;
     lv_obj_t *m_cursor = nullptr;              ///< 鼠标光标,无鼠标设备时隐藏

@@ -307,33 +307,75 @@ void dock_show_bubble(const AppInfo &app, lv_obj_t *anchor)
 
     lv_area_t area = {};
     lv_obj_get_coords(anchor, &area);
-    const int size = (int)(34 * g_shell.scale);
-    const int gap = (int)(8 * g_shell.scale);
+    lv_area_t dock_area = area;
+    lv_obj_t *dock = lv_obj_get_parent(anchor);
+    if (dock != nullptr)
+    {
+        lv_obj_get_coords(dock, &dock_area);
+    }
+
+    const int size = (int)(32 * g_shell.scale);
+    const int gap = std::max(5, (int)(7 * g_shell.scale));
     const int screen_w = lv_obj_get_width(lv_screen_active());
     int x = (area.x1 + area.x2) / 2 - size / 2;
-    int y = area.y1 - size - gap;
+    /* The prototype bubble sits above the dock, not above the icon: its
+       bottom edge is dock_top - 7, with a small triangle pointing down. */
+    int y = dock_area.y1 - gap - size;
     if (x < 4) x = 4;
     if (x + size > screen_w - 4) x = screen_w - size - 4;
-    if (y < 4) y = area.y2 + gap;
+    if (y < 4) y = dock_area.y2 + gap;
 
+    const uint32_t danger = ldesk_theme_current()->dark ? 0xff453a : 0xc62828;
     lv_obj_t *bubble = lv_button_create(lv_screen_active());
     lv_obj_add_flag(bubble, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    lv_obj_add_flag(bubble, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
     lv_obj_set_size(bubble, size, size);
     lv_obj_set_pos(bubble, x, y);
     lv_obj_set_style_radius(bubble, 999, 0);
     lv_obj_set_style_border_width(bubble, 0, 0);
     lv_obj_set_style_pad_all(bubble, 0, 0);
-    lv_obj_set_style_bg_color(bubble, lv_color_hex(0xff3b30), 0);
+    lv_obj_set_style_bg_color(bubble, lv_color_hex(danger), 0);
     lv_obj_set_style_bg_opa(bubble, LV_OPA_COVER, 0);
     lv_obj_set_style_shadow_width(bubble, (int)(10 * g_shell.scale), 0);
     lv_obj_set_style_shadow_opa(bubble, 60, 0);
     lv_obj_set_style_shadow_color(bubble, lv_color_hex(0x000000), 0);
     lv_obj_set_style_shadow_offset_y(bubble, 2, 0);
-    lv_obj_t *mark = lv_label_create(bubble);
-    lv_label_set_text(mark, "×");
-    lv_obj_set_style_text_font(mark, ldesk_ui_font(), 0);
-    lv_obj_set_style_text_color(mark, lv_color_hex(0xffffff), 0);
-    lv_obj_center(mark);
+
+    lv_obj_t *arrow = lv_obj_create(bubble);
+    lv_obj_add_flag(arrow, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    lv_obj_clear_flag(arrow, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(arrow, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(arrow, (int)(9 * g_shell.scale), (int)(9 * g_shell.scale));
+    lv_obj_set_pos(arrow, (size - (int)(9 * g_shell.scale)) / 2,
+                   size - (int)(4 * g_shell.scale));
+    lv_obj_set_style_radius(arrow, 1, 0);
+    lv_obj_set_style_border_width(arrow, 0, 0);
+    lv_obj_set_style_bg_color(arrow, lv_color_hex(danger), 0);
+    lv_obj_set_style_bg_opa(arrow, LV_OPA_COVER, 0);
+    lv_obj_set_style_transform_pivot_x(arrow, (int)(4.5 * g_shell.scale), 0);
+    lv_obj_set_style_transform_pivot_y(arrow, (int)(4.5 * g_shell.scale), 0);
+    lv_obj_set_style_transform_rotation(arrow, 450, 0);
+
+    /* Draw the X with two bars: the prototype glyph is an SVG, and a font
+       "×" is missing in the Montserrat subset. */
+    const int bar_w = std::max(8, (int)(10 * g_shell.scale));
+    const int bar_h = std::max(2, (int)(2 * g_shell.scale));
+    for (int direction = -1; direction <= 1; direction += 2)
+    {
+        lv_obj_t *bar = lv_obj_create(bubble);
+        lv_obj_add_flag(bar, LV_OBJ_FLAG_IGNORE_LAYOUT);
+        lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_clear_flag(bar, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(bar, bar_w, bar_h);
+        lv_obj_set_pos(bar, (size - bar_w) / 2, (size - bar_h) / 2);
+        lv_obj_set_style_radius(bar, bar_h, 0);
+        lv_obj_set_style_border_width(bar, 0, 0);
+        lv_obj_set_style_bg_color(bar, lv_color_hex(0xffffff), 0);
+        lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+        lv_obj_set_style_transform_pivot_x(bar, bar_w / 2, 0);
+        lv_obj_set_style_transform_pivot_y(bar, bar_h / 2, 0);
+        lv_obj_set_style_transform_rotation(bar, direction * 450, 0);
+    }
     lv_obj_move_foreground(bubble);
 
     g_shell.dock_bubble = bubble;
@@ -395,14 +437,15 @@ void open_app(const std::string &id)
 
 void add_running_dot(lv_obj_t *btn, int width, int icon_size, bool below)
 {
-    const int dot = (int)(6 * g_shell.scale);
+    const int dot = std::max(5, (int)(5 * g_shell.scale));
     lv_obj_t *indicator = lv_obj_create(btn);
     lv_obj_add_flag(indicator, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_clear_flag(indicator, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(indicator, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_size(indicator, dot, dot);
     const int x = (width - icon_size) / 2 + (icon_size - dot) / 2;
-    const int y = below ? icon_size + 2 : icon_size - dot - (int)(3 * g_shell.scale);
+    const int y = below ? icon_size + (int)g_shell.scale
+                        : icon_size - dot - (int)(3 * g_shell.scale);
     lv_obj_set_pos(indicator, x, y);
     lv_obj_set_style_radius(indicator, 999, 0);
     lv_obj_set_style_border_width(indicator, 0, 0);
@@ -434,20 +477,9 @@ void desktop_refresh()
     for (const AppInfo &info : g_shell.mgr->apps())
     {
         lv_obj_t *btn = make_app_icon(g_shell.icons, info, true, g_shell.desk);
-        const bool large = lv_display_get_horizontal_resolution(nullptr) >= 1000;
-        const int icon_size = g_shell.desk
-            ? (int)((large ? 68 : 54) * g_shell.scale)
-            : (int)(Theme::tile * g_shell.scale);
-        int width = g_shell.desk
-            ? (int)((large ? 120 : 110) * g_shell.scale)
-            : (int)(88 * g_shell.scale);
         if (!g_shell.desk)
         {
-            lv_obj_set_width(btn, width);
-        }
-        if (info.running())
-        {
-            add_running_dot(btn, width, icon_size, false);
+            lv_obj_set_width(btn, (int)(88 * g_shell.scale));
         }
 
         AppInfo *app = const_cast<AppInfo *>(&info);
@@ -569,8 +601,28 @@ void update_status()
             if (type == "Battery" || has_capacity)
             {
                 battery_present = true;
-                const int value = sys_int(base + "/capacity", -1);
-                if (value >= 0) capacity = value;
+                int value = sys_int(base + "/capacity", -1);
+                if (value < 0 || value > 100)
+                {
+                    /* Some drivers expose energy/charge counters instead of
+                       a normalized capacity file. */
+                    const int energy_now = sys_int(base + "/energy_now", -1);
+                    const int energy_full = sys_int(base + "/energy_full", -1);
+                    if (energy_now >= 0 && energy_full > 0)
+                    {
+                        value = energy_now * 100 / energy_full;
+                    }
+                    else
+                    {
+                        const int charge_now = sys_int(base + "/charge_now", -1);
+                        const int charge_full = sys_int(base + "/charge_full", -1);
+                        if (charge_now >= 0 && charge_full > 0)
+                        {
+                            value = charge_now * 100 / charge_full;
+                        }
+                    }
+                }
+                if (value >= 0 && value <= 100) capacity = value;
                 if (sys_text(base + "/status") == "Charging") charging = true;
             }
             else if (type == "Mains" || type == "USB" || type == "USB_C" ||
@@ -585,8 +637,13 @@ void update_status()
     {
         if (capacity >= 0)
         {
-            char pct[16];
-            snprintf(pct, sizeof(pct), "%d%%", capacity);
+            const char *icon = capacity >= 90 ? LV_SYMBOL_BATTERY_FULL
+                              : capacity >= 65 ? LV_SYMBOL_BATTERY_3
+                              : capacity >= 40 ? LV_SYMBOL_BATTERY_2
+                              : capacity >= 15 ? LV_SYMBOL_BATTERY_1
+                                               : LV_SYMBOL_BATTERY_EMPTY;
+            char pct[32];
+            snprintf(pct, sizeof(pct), "%s %d%%", icon, capacity);
             lv_label_set_text(g_shell.batt_status, pct);
             lv_obj_clear_flag(g_shell.batt_status, LV_OBJ_FLAG_HIDDEN);
         }
@@ -605,7 +662,7 @@ void update_status()
         const bool external = ac || charging || !battery_present;
         if (external)
         {
-            lv_label_set_text(g_shell.power_status, "AC");
+            lv_label_set_text(g_shell.power_status, LV_SYMBOL_CHARGE " AC");
             lv_obj_clear_flag(g_shell.power_status, LV_OBJ_FLAG_HIDDEN);
         }
         else
@@ -806,7 +863,7 @@ lv_obj_t *shell_init(lv_obj_t *screen, AppManager *mgr, float scale,
     /* 右上角网络 / 电量 / 供电状态 */
     lv_obj_t *status_right = lv_obj_create(g_shell.status);
     lv_obj_remove_style_all(status_right);
-    lv_obj_set_size(status_right, 168, LV_SIZE_CONTENT);
+    lv_obj_set_size(status_right, 208, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(status_right, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(status_right, LV_FLEX_ALIGN_END,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -823,7 +880,7 @@ lv_label_set_long_mode(g_shell.net_status, LV_LABEL_LONG_CLIP);
 
     g_shell.batt_status = lv_label_create(status_right);
     lv_label_set_text(g_shell.batt_status, "--%");
-    lv_obj_set_width(g_shell.batt_status, 60);
+    lv_obj_set_width(g_shell.batt_status, 88);
 lv_obj_set_height(g_shell.batt_status, lv_font_get_line_height(ldesk_ui_font()));
 lv_label_set_long_mode(g_shell.batt_status, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_align(g_shell.batt_status, LV_TEXT_ALIGN_RIGHT, 0);
@@ -832,7 +889,7 @@ lv_label_set_long_mode(g_shell.batt_status, LV_LABEL_LONG_CLIP);
 
     g_shell.power_status = lv_label_create(status_right);
     lv_label_set_text(g_shell.power_status, "AC");
-    lv_obj_set_width(g_shell.power_status, 32);
+    lv_obj_set_width(g_shell.power_status, 58);
 lv_obj_set_height(g_shell.power_status, lv_font_get_line_height(ldesk_ui_font()));
 lv_label_set_long_mode(g_shell.power_status, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_align(g_shell.power_status, LV_TEXT_ALIGN_RIGHT, 0);
