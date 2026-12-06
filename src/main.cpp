@@ -238,9 +238,12 @@ int main(int argc, char *argv[])
 
     while (true)
     {
-        /* poll 在有输入时立即返回,无输入时按 LVGL 的等待时间休眠 */
+        /* poll 在有输入时立即返回,无输入时按 LVGL 的等待时间休眠。
+           wait_ms == 0 表示已有 timer 到期,不能固定睡 5ms;慢帧后再睡
+           5ms 会把一次 30fps 的抖动放大成 25ms/帧。 */
         const uint32_t wait_ms = lv_timer_handler();
-        input.poll(wait_ms > 0 ? (int)wait_ms : 5);
+        const int timeout_ms = wait_ms > 1000 ? 1000 : (int)wait_ms;
+        input.poll(timeout_ms);
     }
 
     input.deinit();

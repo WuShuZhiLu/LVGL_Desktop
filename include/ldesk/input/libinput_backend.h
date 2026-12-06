@@ -29,6 +29,7 @@ public:
     bool init(const ConfInput &conf, int screen_w, int screen_h, int rotation) override;
     int poll(InputEvent *events, int max, int timeout_ms) override;
     void deinit() override;
+    void discard_pending() override;
     bool has_mouse() const override { return m_has_mouse; }
     bool has_keyboard() const override { return m_has_keyboard; }
 

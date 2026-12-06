@@ -437,6 +437,7 @@ int main()
     int sim_frame = 0;
     bool active = true;
     bool display_owned = true;
+    bool first_frame = true;
 
     while (g_running)
     {
@@ -466,6 +467,17 @@ int main()
                 LDESK_LOGW("app-host: input resume failed, continuing");
             }
             backend->restore();
+            /* A bottom-swipe leaves the app root translated off-screen.
+               Put it back before the process becomes visible again. */
+            if (g_parent != nullptr)
+            {
+                lv_obj_set_style_translate_x(g_parent, 0, 0);
+                lv_obj_set_style_translate_y(g_parent, 0, 0);
+                lv_obj_set_style_x(g_parent, 0, 0);
+                lv_obj_set_style_y(g_parent, 0, 0);
+                lv_obj_update_layout(g_parent);
+                start_intro_animation(g_parent);
+            }
             active = true;
             active_start = std::chrono::steady_clock::now();
             LDESK_LOGI("app-host: resumed");
@@ -538,6 +550,11 @@ int main()
             LDESK_LOGD("app-host: frame %d begin", sim_frame);
         }
         const uint32_t wait_ms = lv_timer_handler();
+        if (first_frame)
+        {
+            first_frame = false;
+            LDESK_LOGI("app-host: first frame presented");
+        }
         if (sim_mode)
         {
             LDESK_LOGD("app-host: frame %d done (wait=%u)",

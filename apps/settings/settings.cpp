@@ -1295,6 +1295,27 @@ void start_hw_timer()
     g.hw_timer = lv_timer_create(hw_timer_cb, 1200, nullptr);
 }
 
+void page_fade_cb(void *var, int32_t value)
+{
+    if (value < 0) value = 0;
+    if (value > 255) value = 255;
+    lv_obj_set_style_opa(static_cast<lv_obj_t *>(var), (lv_opa_t)value, 0);
+}
+
+void fade_in_page(lv_obj_t *page)
+{
+    if (page == nullptr) return;
+    lv_obj_set_style_opa(page, LV_OPA_TRANSP, 0);
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, page);
+    lv_anim_set_values(&anim, 0, 255);
+    lv_anim_set_duration(&anim, 140);
+    lv_anim_set_path_cb(&anim, lv_anim_path_ease_out);
+    lv_anim_set_exec_cb(&anim, page_fade_cb);
+    lv_anim_start(&anim);
+}
+
 void rebuild_all()
 {
     fonts_init();
@@ -1376,6 +1397,7 @@ void rebuild_all()
     g.portrait = g.display_h > g.display_w;
 
     render_page();
+    fade_in_page(g.page);
     update_header();
     if (g.current == Page::Hardware && !(g.compact && g.compact_home))
     {

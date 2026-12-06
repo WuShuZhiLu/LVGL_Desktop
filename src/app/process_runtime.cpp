@@ -119,7 +119,13 @@ void reap_async(pid_t pid, std::string app_id)
                 reaped = true;
                 break;
             }
-            if (rc < 0 && errno != EINTR) break;
+            if (rc < 0)
+            {
+                if (errno == EINTR) continue;
+                /* Another reaper (close_all) may have taken this child. */
+                if (errno == ECHILD) return;
+                break;
+            }
             usleep(5000);
         }
         if (!reaped)
