@@ -36,6 +36,14 @@ Format:
 
 ### Fixed
 
+- Lower input latency: the capture thread polls every 4 ms and dispatches
+  immediately, the device rescan was removed from the capture hot path, and
+  app-host starts input before wallpaper decoding/app loading. Raw input logs
+  now require `LDESK_INPUT_DEBUG=1`.
+- Settings hardware cards are taller for the compact type tier, so CPU/GPU/NPU/
+  temperature subtitles no longer overlap the progress bar.
+- Settings About uses larger keys, values and row heights in compact mode, and
+  switches to one column in portrait.
 - File manager header and row icons now follow the prototype ratios (button
   icons at 42%, row icons at 34 px), with matching row padding and gaps.
 - The input capture thread now runs at a low real-time priority to reduce

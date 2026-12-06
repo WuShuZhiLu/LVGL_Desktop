@@ -254,10 +254,6 @@ bool LibinputInputBackend::init(const ConfInput &conf, int screen_w, int screen_
     m_x = screen_w / 2;
     m_y = screen_h / 2;
     for (bool &valid : m_touch_valid) valid = false;
-    m_auto_scan = conf.touch.empty() || conf.touch == "auto" ||
-                  conf.mouse == "auto" || conf.keyboard == "auto";
-    m_last_scan_ms = input_now_ms();
-
     if (!load_api()) return false;
     m_context = m_api->path_create_context(&kInterface, this);
     if (m_context == nullptr)
@@ -300,18 +296,14 @@ int LibinputInputBackend::poll(InputEvent *events, int max, int timeout_ms)
     pfd.fd = m_api->get_fd(m_context);
     pfd.events = POLLIN;
     const int ready = ::poll(&pfd, 1, timeout_ms);
-    if (ready <= 0)
+    if (ready < 0 && errno != EINTR)
     {
-        /* path 模式不感知热插拔,空闲时定期重扫 /dev/input */
-        const uint32_t now = input_now_ms();
-        if (m_auto_scan && now - m_last_scan_ms >= 1000)
-        {
-            m_last_scan_ms = now;
-            scan_auto_devices();
-        }
         return 0;
     }
 
+    /* Always drain after the wait, including a timeout/interrupt: this keeps
+       libinput's dispatch cadence tight without a device-rescan stall on the
+       input path. Devices are enumerated at startup. */
     m_api->dispatch(m_context);
     int count = 0;
     while (libinput_event *event = m_api->get_event(m_context))

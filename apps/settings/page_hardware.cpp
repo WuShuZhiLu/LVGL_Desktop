@@ -108,7 +108,7 @@ lv_obj_t *metric_card(lv_obj_t *parent, Detail detail, const char *title,
     lv_obj_remove_style_all(card_obj);
     lv_obj_add_flag(card_obj, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_flex_grow(card_obj, 1);
-    lv_obj_set_height(card_obj, g.portrait ? 106 : 90);
+    lv_obj_set_height(card_obj, g.compact ? 112 : (g.portrait ? 106 : 90));
     lv_obj_set_style_bg_color(card_obj, C(col_surface()), 0);
     lv_obj_set_style_bg_opa(card_obj, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(card_obj, 1, 0);
@@ -178,7 +178,7 @@ void memory_card(lv_obj_t *parent)
 
     lv_obj_t *mem = card(parent);
     lv_obj_set_flex_grow(mem, 1);
-    lv_obj_set_height(mem, 115);
+    lv_obj_set_height(mem, g.compact ? 128 : 115);
     lv_obj_set_style_pad_left(mem, 15, 0);
     lv_obj_set_style_pad_right(mem, 15, 0);
     lv_obj_set_style_pad_top(mem, 11, 0);
@@ -287,7 +287,7 @@ void storage_card(lv_obj_t *parent, const ldesk_storage_t *s)
 {
     lv_obj_t *storage = card(parent);
     lv_obj_set_flex_grow(storage, 1);
-    lv_obj_set_height(storage, 115);
+    lv_obj_set_height(storage, g.compact ? 128 : 115);
     lv_obj_set_style_pad_left(storage, 15, 0);
     lv_obj_set_style_pad_right(storage, 15, 0);
     lv_obj_set_style_pad_top(storage, 10, 0);

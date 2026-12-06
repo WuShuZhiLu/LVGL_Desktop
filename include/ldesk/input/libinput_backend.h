@@ -58,8 +58,6 @@ private:
     bool m_has_mouse = false;
     bool m_has_keyboard = false;
     bool m_has_touch = false;
-    bool m_auto_scan = false;                 ///< 配置为 auto 时周期性重扫,支持热插拔
-    uint32_t m_last_scan_ms = 0;              ///< 上次重扫 /dev/input 的时刻
     std::map<std::string, std::string> m_added;  ///< sysname -> 已添加的设备路径
 };
 

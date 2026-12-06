@@ -332,12 +332,6 @@ int main()
             (int)lv_display_get_horizontal_resolution(disp),
             (int)lv_display_get_vertical_resolution(disp),
             (int)lv_display_get_rotation(disp));
-    /* 应用进程没有 Shell 的壁纸:用主题底色,避免默认白底配白字 */
-    const ldesk_theme_t *th = ldesk_theme_current();
-    lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(th->bg), 0);
-    lv_obj_set_style_bg_opa(lv_screen_active(), LV_OPA_COVER, 0);
-    add_wallpaper_background((int)lv_display_get_horizontal_resolution(disp),
-                             (int)lv_display_get_vertical_resolution(disp));
 
     ldesk::InputRouter router;
     const bool sim_mode = getenv("LDESK_APP_HOST_SIM") != nullptr;
@@ -360,6 +354,13 @@ int main()
         setenv("LDESK_HAS_MOUSE", "0", 1);
         setenv("LDESK_HAS_KEYBOARD", "1", 1);
     }
+
+    /* 应用进程没有 Shell 的壁纸:用主题底色,避免默认白底配白字 */
+    const ldesk_theme_t *th = ldesk_theme_current();
+    lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(th->bg), 0);
+    lv_obj_set_style_bg_opa(lv_screen_active(), LV_OPA_COVER, 0);
+    add_wallpaper_background((int)lv_display_get_horizontal_resolution(disp),
+                             (int)lv_display_get_vertical_resolution(disp));
 
     LDESK_LOGI("app-host: loading app %s", so_path.c_str());
     if (!load_app(so_path.c_str()))

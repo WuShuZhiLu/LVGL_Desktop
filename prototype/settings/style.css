@@ -2376,3 +2376,18 @@ body.solo .metric-line { display: none; }
 .screen[data-orientation="portrait"] .metric-grid,
 .screen[data-orientation="portrait"] .hw-lower { grid-template-columns: 1fr; }
 .screen[data-orientation="portrait"] .metric-card { height: 106px; }
+
+/* Compact (3.5") light/dark pages need the same tier as the production app. */
+.screen[data-mode="compact"] .metric-card { height: 112px; }
+.screen[data-mode="compact"] .mem-card { min-height: 128px; }
+.screen[data-mode="compact"] .storage-card { min-height: 128px; }
+.screen[data-mode="compact"] .about-cell { padding: 6px 0 5px; }
+.screen[data-mode="compact"] .about-cell .k {
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+.screen[data-mode="compact"] .about-cell .v { font-size: 17px; }
+.screen[data-mode="compact"] .about-tag { font-size: 13px; }
+.screen[data-mode="compact"] .about-version b { font-size: 15px; }
+.screen[data-mode="compact"] .about-version span { font-size: 12px; }
+.screen[data-orientation="portrait"] .about-grid { grid-template-columns: 1fr; }

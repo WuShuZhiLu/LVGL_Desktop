@@ -19,9 +19,9 @@ lv_obj_t *about_cell(lv_obj_t *parent, const char *key, const std::string &value
     lv_obj_t *cell = box(parent);
     lv_obj_set_flex_grow(cell, 1);
     lv_obj_set_width(cell, 1);
-    lv_obj_set_height(cell, 36);
-    lv_obj_set_style_pad_top(cell, 5, 0);
-    lv_obj_set_style_pad_bottom(cell, 4, 0);
+    lv_obj_set_height(cell, g.compact ? 54 : 40);
+    lv_obj_set_style_pad_top(cell, g.compact ? 6 : 5, 0);
+    lv_obj_set_style_pad_bottom(cell, g.compact ? 5 : 4, 0);
     lv_obj_set_style_pad_right(cell, 8, 0);
     lv_obj_set_style_border_width(cell, 1, 0);
     lv_obj_set_style_border_side(cell, LV_BORDER_SIDE_BOTTOM, 0);
@@ -29,9 +29,10 @@ lv_obj_t *about_cell(lv_obj_t *parent, const char *key, const std::string &value
     lv_obj_set_style_border_opa(cell, LV_OPA_60, 0);
     if (last) lv_obj_set_style_border_width(cell, 0, 0);
     flex_col(cell, 2);
-    lv_obj_t *key_label = label(cell, upper_ascii(key).c_str(), font_tiny(), col_dim());
-    lv_obj_set_style_text_letter_space(key_label, 1, 0);
-    lv_obj_t *value_label = label(cell, value.c_str(), font_mono_small(), col_text());
+    lv_obj_t *key_label = label(cell, upper_ascii(key).c_str(),
+                                g.compact ? font_small() : font_tiny(), col_dim());
+    lv_obj_set_style_text_letter_space(key_label, g.compact ? 0 : 1, 0);
+    lv_obj_t *value_label = label(cell, value.c_str(), font_body(), col_text());
     lv_obj_set_width(value_label, lv_pct(100));
     lv_label_set_long_mode(value_label, LV_LABEL_LONG_DOT);
     return cell;
@@ -39,20 +40,21 @@ lv_obj_t *about_cell(lv_obj_t *parent, const char *key, const std::string &value
 
 void about_grid(lv_obj_t *parent, const std::vector<std::pair<std::string, std::string>> &cells)
 {
-    for (size_t i = 0; i < cells.size(); i += 2)
+    const size_t columns = g.portrait ? 1 : 2;
+    for (size_t i = 0; i < cells.size(); i += columns)
     {
-        const bool last = i + 2 >= cells.size();
+        const bool last = i + columns >= cells.size();
         lv_obj_t *row = box(parent);
         lv_obj_set_width(row, lv_pct(100));
-        flex_row(row, 24);
+        flex_row(row, columns == 1 ? 0 : 24);
         lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
                               LV_FLEX_ALIGN_START);
-        about_cell(row, cells[i].first.c_str(), cells[i].second, last);
-        if (i + 1 < cells.size())
+        for (size_t j = 0; j < columns && i + j < cells.size(); j++)
         {
-            about_cell(row, cells[i + 1].first.c_str(), cells[i + 1].second, last);
+            about_cell(row, cells[i + j].first.c_str(), cells[i + j].second,
+                       last);
         }
-        else
+        if (columns > 1 && i + 1 >= cells.size())
         {
             lv_obj_t *spacer = box(row);
             lv_obj_set_flex_grow(spacer, 1);
@@ -132,16 +134,17 @@ void render_about()
     lv_obj_set_width(hero_copy, 1);
     flex_col(hero_copy, 3);
     label(hero_copy, "ldesk", font_large(), col_text());
-    lv_obj_t *tag = label(hero_copy, T("settings.about.tagline"), font_tiny(), col_dim());
+    lv_obj_t *tag = label(hero_copy, T("settings.about.tagline"),
+                          g.compact ? font_small() : font_tiny(), col_dim());
     lv_obj_set_width(tag, lv_pct(100));
     lv_label_set_long_mode(tag, LV_LABEL_LONG_DOT);
     lv_obj_t *version = box(hero);
     flex_col(version, 4);
     lv_obj_t *ver = label(version, F("v%s", system_version().c_str()).c_str(),
-                          font_mono(), col_text());
+                          g.compact ? font_body() : font_mono(), col_text());
     lv_obj_set_style_text_align(ver, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_t *ver_label = label(version, T("settings.about.version"),
-                                font_tiny(), col_dim());
+                                g.compact ? font_small() : font_tiny(), col_dim());
     lv_obj_set_style_text_align(ver_label, LV_TEXT_ALIGN_RIGHT, 0);
 
     lv_obj_t *ldesk_grid = box(merged);
@@ -179,11 +182,12 @@ void render_about()
     flex_row(foot, 8);
     lv_obj_t *config = label(foot,
                              F("%s %s", T("settings.about.config"), LDESK_SETTINGS_PATH).c_str(),
-                             font_mono_small(), col_dim());
+                             g.compact ? font_tiny() : font_mono_small(), col_dim());
     lv_obj_set_flex_grow(config, 1);
     lv_obj_set_width(config, 1);
     lv_label_set_long_mode(config, LV_LABEL_LONG_DOT);
-    label(foot, T("settings.about.license"), font_mono_small(), col_dim());
+    label(foot, T("settings.about.license"),
+          g.compact ? font_tiny() : font_mono_small(), col_dim());
 }
 
 } /* namespace lds */

@@ -10,8 +10,9 @@
 #include <ldesk/input/key_map.h>
 #include <ldesk/core/log.h>
 
+#include <cerrno>
 #include <chrono>
-
+#include <cstdlib>
 #include <cstring>
 
 #include <pthread.h>
@@ -160,7 +161,7 @@ void InputRouter::capture_loop()
     {
         IInputBackend *backend = m_backend.get();
         if (backend == nullptr) break;
-        const int count = backend->poll(events, 64, 20);
+        const int count = backend->poll(events, 64, 4);
         if (count <= 0) continue;
         {
             const std::lock_guard<std::mutex> lock(m_capture_mutex);
@@ -238,7 +239,8 @@ void InputRouter::poll(int timeout_ms)
  */
 void InputRouter::dispatch(const InputEvent &event)
 {
-    if (m_debug_count < 20)
+    const char *debug = getenv("LDESK_INPUT_DEBUG");
+    if (debug != nullptr && strcmp(debug, "1") == 0 && m_debug_count < 20)
     {
         m_debug_count++;
         LDESK_LOGI("input raw: kind=%u code=%u x=%d y=%d pressed=%d",
