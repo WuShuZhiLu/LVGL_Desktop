@@ -105,6 +105,7 @@ lv_obj_t *g_content = nullptr;
 lv_obj_t *g_card = nullptr;
 lv_obj_t *g_output_scroll = nullptr;
 lv_obj_t *g_output = nullptr;
+lv_obj_t *g_welcome = nullptr;
 lv_obj_t *g_input = nullptr;
 lv_obj_t *g_meta = nullptr;
 lv_obj_t *g_keyboard = nullptr;
@@ -279,8 +280,9 @@ void append_text(Tab &tab, const std::string &text)
 
 void append_welcome(Tab &tab)
 {
-    tab.transcript = T("terminal.welcome");
-    tab.transcript += "\n\n";
+    /* The welcome hint is a centered empty-state overlay, not transcript text. */
+    tab.transcript.clear();
+    tab.live.clear();
 }
 
 void scroll_output_to_bottom()
@@ -300,6 +302,11 @@ void refresh_output()
         text += tab.live;
     }
     lv_label_set_text(g_output, text.c_str());
+    if (g_welcome != nullptr)
+    {
+        if (text.empty()) lv_obj_clear_flag(g_welcome, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(g_welcome, LV_OBJ_FLAG_HIDDEN);
+    }
     scroll_output_to_bottom();
 }
 
@@ -759,7 +766,9 @@ void focus_input()
 void input_clicked(lv_event_t *)
 {
     focus_input();
-    if (!g_has_keyboard)
+    /* Compact touch devices should always offer the on-screen keyboard; a
+       reported hardware keyboard may be a power/consumer-control device. */
+    if (g_m.compact || !g_has_keyboard)
     {
         show_keyboard(true);
     }
@@ -1125,6 +1134,13 @@ void build_content()
     lv_label_set_long_mode(g_output, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_line_space(g_output, g_m.compact ? 4 : 2, 0);
 
+    g_welcome = label(g_card, T("terminal.welcome"), g_m.small, c_dim());
+    lv_obj_add_flag(g_welcome, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    lv_obj_set_width(g_welcome, lv_pct(82));
+    lv_label_set_long_mode(g_welcome, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(g_welcome, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(g_welcome, LV_ALIGN_CENTER, 0, -6);
+
     lv_obj_t *input_row = box(g_card);
     lv_obj_set_width(input_row, lv_pct(100));
     lv_obj_set_height(input_row, g_m.input_h);
@@ -1305,6 +1321,7 @@ extern "C" void ldesk_app_deinit(void)
     g_about = nullptr;
     g_root = nullptr;
     g_output = nullptr;
+    g_welcome = nullptr;
     g_input = nullptr;
     g_keyboard = nullptr;
 }

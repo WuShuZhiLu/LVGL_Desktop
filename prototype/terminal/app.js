@@ -69,10 +69,7 @@ function t(key) {
 function newTab() {
   return {
     cwd: "~",
-    lines: [
-      { type: "dim", text: t("welcome") },
-      { type: "spacer", text: "" }
-    ]
+    lines: []
   };
 }
 
@@ -140,6 +137,9 @@ function keyboardMarkup() {
 }
 
 function transcriptMarkup(tab) {
+  if (!tab.lines.length) {
+    return `<div class="term-hint"><span>${escapeHTML(t("welcome"))}</span></div>`;
+  }
   return tab.lines.map((line) => {
     if (line.type === "spacer") return `<div class="line spacer"></div>`;
     return `<div class="line ${line.type}">${escapeHTML(line.text)}</div>`;
@@ -212,7 +212,8 @@ function termMarkup() {
 
 function render() {
   screen.dataset.preset = state.preset;
-  screen.dataset.orientation = preset().orientation || (preset().h > preset().w ? "portrait" : "landscape");
+  const p = PRESETS[state.preset];
+  screen.dataset.orientation = p.orientation || (p.h > p.w ? "portrait" : "landscape");
   screen.dataset.theme = state.theme;
   screen.dataset.lang = state.lang;
   screen.dataset.pointer = (state.preset === "desk" || state.preset === "wide") ? "1" : "0";
@@ -233,7 +234,7 @@ function render() {
       }
     });
     input.addEventListener("focus", () => {
-      if (state.preset === "small" || state.preset === "pad") setKeyboard(true);
+      if (state.preset !== "desk" && state.preset !== "wide") setKeyboard(true);
     });
   }
   applyScale();

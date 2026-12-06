@@ -599,6 +599,17 @@ body { padding: 28px; -webkit-font-smoothing: antialiased; }
 .transcript::-webkit-scrollbar { width: 6px; }
 .transcript::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; }
 
+.term-hint {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8%;
+  color: var(--dim);
+  font-family: var(--font-ui);
+  font-size: var(--small);
+  text-align: center;
+}
 .line { white-space: pre-wrap; overflow-wrap: anywhere; }
 .line + .line { margin-top: 2px; }
 .line.dim { color: var(--dim); }

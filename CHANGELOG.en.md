@@ -50,6 +50,10 @@ Format:
   selection now rebuilds only the current page, without losing scroll position.
 - app-host no longer decodes a full-screen wallpaper synchronously on every
   launch; it uses the theme background and starts the app sooner.
+- Terminal's empty-state hint is now centered in the output area instead of
+  being the first transcript line; tapping the input on compact touch layouts
+  always opens the software keyboard, even if a keyboard capability was
+  reported by a power/consumer-control device.
 - File manager icons now follow the prototype: header menu/info/more, FAB
   plus, refresh/sort/eye/copy/edit/delete/create menu icons are rasterized from
   the prototype SVGs (the same approach as Settings/Terminal) instead of
