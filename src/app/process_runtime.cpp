@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <spawn.h>
 #include <string>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -111,55 +112,58 @@ bool ProcessRuntime::start(const AppInfo &app, lv_obj_t *, AppInstance &)
     m_backend->yield();
     m_input->suspend();
 
-    const pid_t pid = fork();
-    if (pid < 0)
+    /* Build the child environment in the parent.  posix_spawn uses
+       CLONE_VFORK internally, which is safe in a process that now has LVGL
+       draw-unit threads; fork()+setenv() in the child would be fragile. */
+    char number[32];
+    if (handshake[1] >= 0)
     {
-        LDESK_LOGE("fork app-host failed");
+        snprintf(number, sizeof(number), "%d", handshake[1]);
+        setenv("LDESK_EXIT_FD", number, 1);
+    }
+    setenv("LDESK_APP_SO", app.so_path.c_str(), 1);
+    setenv("LDESK_DISPLAY_BACKEND", m_display->backend.c_str(), 1);
+    setenv("LDESK_DISPLAY_DEVICE", m_display->device.c_str(), 1);
+    snprintf(number, sizeof(number), "%d", m_display->width);
+    setenv("LDESK_DISPLAY_WIDTH", number, 1);
+    snprintf(number, sizeof(number), "%d", m_display->height);
+    setenv("LDESK_DISPLAY_HEIGHT", number, 1);
+    snprintf(number, sizeof(number), "%d", m_display->rotation);
+    setenv("LDESK_DISPLAY_ROTATION", number, 1);
+    float diagonal = m_display->diagonal_in;
+    if (diagonal <= 0.0f && m_backend->dpi() > 0)
+    {
+        const double pixels = std::sqrt((double)m_display->width * m_display->width +
+                                        (double)m_display->height * m_display->height);
+        diagonal = (float)(pixels / m_backend->dpi());
+    }
+    snprintf(number, sizeof(number), "%.2f", diagonal);
+    setenv("LDESK_DISPLAY_DIAGONAL_IN", number, 1);
+    setenv("LDESK_INPUT_TOUCH", m_input_conf->touch.c_str(), 1);
+    setenv("LDESK_INPUT_MOUSE", m_input_conf->mouse.c_str(), 1);
+    setenv("LDESK_INPUT_KEYBOARD", m_input_conf->keyboard.c_str(), 1);
+    setenv("LDESK_INPUT_SOFTKEY", m_input_conf->softkey.c_str(), 1);
+
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    if (handshake[0] >= 0)
+    {
+        posix_spawn_file_actions_addclose(&actions, handshake[0]);
+    }
+    char *child_argv[] = {const_cast<char *>("ldesk-app-host"), nullptr};
+    pid_t pid = -1;
+    const int spawn_rc = posix_spawn(&pid, host_path, &actions, nullptr,
+                                     child_argv, environ);
+    posix_spawn_file_actions_destroy(&actions);
+    if (spawn_rc != 0)
+    {
+        LDESK_LOGE("spawn app-host failed: %s", strerror(spawn_rc));
         if (handshake[0] >= 0) close(handshake[0]);
         if (handshake[1] >= 0) close(handshake[1]);
         m_input->resume(*m_input_conf, m_backend->width(), m_backend->height(),
                         m_display->rotation);
         m_backend->acquire();
         return false;
-    }
-
-    if (pid == 0)
-    {
-        if (handshake[0] >= 0) close(handshake[0]);
-        if (handshake[1] >= 0)
-        {
-            char fd_text[16];
-            snprintf(fd_text, sizeof(fd_text), "%d", handshake[1]);
-            setenv("LDESK_EXIT_FD", fd_text, 1);
-        }
-        setenv("LDESK_APP_SO", app.so_path.c_str(), 1);
-        setenv("LDESK_DISPLAY_BACKEND", m_display->backend.c_str(), 1);
-        setenv("LDESK_DISPLAY_DEVICE", m_display->device.c_str(), 1);
-
-        char number[32];
-        snprintf(number, sizeof(number), "%d", m_display->width);
-        setenv("LDESK_DISPLAY_WIDTH", number, 1);
-        snprintf(number, sizeof(number), "%d", m_display->height);
-        setenv("LDESK_DISPLAY_HEIGHT", number, 1);
-        snprintf(number, sizeof(number), "%d", m_display->rotation);
-        setenv("LDESK_DISPLAY_ROTATION", number, 1);
-        float diagonal = m_display->diagonal_in;
-        if (diagonal <= 0.0f && m_backend->dpi() > 0)
-        {
-            const double pixels = std::sqrt((double)m_display->width * m_display->width +
-                                            (double)m_display->height * m_display->height);
-            diagonal = (float)(pixels / m_backend->dpi());
-        }
-        snprintf(number, sizeof(number), "%.2f", diagonal);
-        setenv("LDESK_DISPLAY_DIAGONAL_IN", number, 1);
-
-        setenv("LDESK_INPUT_TOUCH", m_input_conf->touch.c_str(), 1);
-        setenv("LDESK_INPUT_MOUSE", m_input_conf->mouse.c_str(), 1);
-        setenv("LDESK_INPUT_KEYBOARD", m_input_conf->keyboard.c_str(), 1);
-        setenv("LDESK_INPUT_SOFTKEY", m_input_conf->softkey.c_str(), 1);
-
-        execl(host_path, "ldesk-app-host", (char *)nullptr);
-        _exit(127);
     }
 
     m_pid = pid;

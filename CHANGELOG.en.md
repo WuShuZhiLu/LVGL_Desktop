@@ -58,6 +58,8 @@ Format:
 
 ### Improved
 
+- App launch uses `posix_spawn` instead of `fork` + child-side `setenv`, which
+  is safer in a threaded host and removes some launch overhead.
 - Settings font tiers: compact 31/19/17/13, wide 28/18/16/13, and a denser
   22/14/11 set for 7″ pointer layouts.
 - DRM rendering path: sync only the previous frame's damage box instead of a
