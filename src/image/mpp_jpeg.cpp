@@ -3,6 +3,7 @@
  * @brief   Optional Rockchip MPP JPEG decoder
  */
 #include <ldesk/accel/mpp_jpeg.h>
+#include <ldesk/accel/rga_blitter.h>
 #include <ldesk/core/log.h>
 
 #include <dlfcn.h>
@@ -55,6 +56,9 @@ struct MppApiFns
 
 std::mutex g_mutex;
 MppApiFns g_api;
+RgaBlitter g_rga;
+std::once_flag g_rga_once;
+bool g_rga_ready = false;
 bool g_loaded = false;
 bool g_ok = false;
 
@@ -68,6 +72,16 @@ bool load_symbol(void *handle, T &target, const char *name)
         return false;
     }
     return true;
+}
+
+void init_rga()
+{
+    const char *mode = getenv("LDESK_RGA");
+    if (mode != nullptr && strcmp(mode, "on") == 0)
+    {
+        g_rga_ready = g_rga.init(true);
+        if (!g_rga_ready) LDESK_LOGE("mpp: RGA is on but initialization failed");
+    }
 }
 
 bool load_api()
@@ -339,15 +353,51 @@ bool mpp_decode_jpeg(const uint8_t *data, size_t size, int &width, int &height,
             g_api.frame_deinit(&frame);
             break;
         }
-        const uint8_t *base = static_cast<const uint8_t *>(
-            g_api.buffer_ptr(buffer, "ldesk"));
-        if (base == nullptr)
+        RgaBlitter::YuvFormat yuv = RgaBlitter::YuvFormat::Nv12;
+        if (fmt == MPP_FMT_YUV420SP_VU) yuv = RgaBlitter::YuvFormat::Nv21;
+        else if (fmt == MPP_FMT_YUV420P) yuv = RgaBlitter::YuvFormat::I420;
+        else if (fmt != MPP_FMT_YUV420SP)
         {
-            LDESK_LOGE("mpp: frame buffer has no CPU mapping");
+            LDESK_LOGE("mpp: unsupported YUV format 0x%x", (unsigned)fmt);
             g_api.frame_deinit(&frame);
             break;
         }
-        decoded = convert_yuv(base, w, h, hor_stride, ver_stride, fmt, bgra);
+
+        std::call_once(g_rga_once, init_rga);
+        if (g_rga_ready)
+        {
+            const int fd = g_api.buffer_fd(buffer, "ldesk");
+            try
+            {
+                bgra.assign((size_t)w * h * 4U, 0);
+            }
+            catch (const std::bad_alloc &)
+            {
+                g_api.frame_deinit(&frame);
+                break;
+            }
+            if (fd < 0 ||
+                !g_rga.convert_yuv_to_bgra(fd, w, h, hor_stride, yuv,
+                                           bgra.data(), w * 4))
+            {
+                LDESK_LOGE("mpp: RGA yuv->bgra failed");
+                g_api.frame_deinit(&frame);
+                break;
+            }
+            decoded = true;
+        }
+        else
+        {
+            const uint8_t *base = static_cast<const uint8_t *>(
+                g_api.buffer_ptr(buffer, "ldesk"));
+            if (base == nullptr)
+            {
+                LDESK_LOGE("mpp: frame buffer has no CPU mapping");
+                g_api.frame_deinit(&frame);
+                break;
+            }
+            decoded = convert_yuv(base, w, h, hor_stride, ver_stride, fmt, bgra);
+        }
         if (decoded)
         {
             width = w;

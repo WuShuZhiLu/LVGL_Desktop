@@ -16,6 +16,12 @@ namespace ldesk
 class RgaBlitter
 {
 public:
+    enum class YuvFormat
+    {
+        Nv12,
+        Nv21,
+        I420,
+    };
     RgaBlitter();
     ~RgaBlitter();
 
@@ -55,6 +61,10 @@ public:
     /** Virtual source -> dma-buf destination. */
     bool copy_to_fd(const void *src, int width, int height, int src_stride,
                     int dst_fd, int dst_stride);
+
+    /** Convert a YUV420 dma-buf frame to BGRA in a CPU buffer. */
+    bool convert_yuv_to_bgra(int src_fd, int src_w, int src_h, int src_stride,
+                             YuvFormat format, void *dst, int dst_stride);
 
 private:
     struct Impl;

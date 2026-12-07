@@ -39,6 +39,7 @@ struct RgaBlitter::Impl
     decltype(&wrapbuffer_fd_t) wrap_fd = nullptr;
     decltype(&imrotate_t) rotate = nullptr;
     decltype(&imcopy_t) copy = nullptr;
+    decltype(&imcvtcolor_t) cvtcolor = nullptr;
 #endif
 };
 
@@ -161,13 +162,16 @@ bool RgaBlitter::init(bool required)
             dlsym(handle, "imrotate_t"));
         auto copy = reinterpret_cast<decltype(&imcopy_t)>(
             dlsym(handle, "imcopy_t"));
+        auto cvtcolor = reinterpret_cast<decltype(&imcvtcolor_t)>(
+            dlsym(handle, "imcvtcolor_t"));
         if (wrap == nullptr || wrap_fd == nullptr || rotate == nullptr ||
-            copy == nullptr)
+            copy == nullptr || cvtcolor == nullptr)
         {
             const char *missing = wrap == nullptr ? "wrapbuffer_virtualaddr_t"
                                   : wrap_fd == nullptr ? "wrapbuffer_fd_t"
                                   : rotate == nullptr ? "imrotate_t"
-                                  : "imcopy_t";
+                                  : copy == nullptr ? "imcopy_t"
+                                  : "imcvtcolor_t";
             if (required)
                 LDESK_LOGE("rga: %s is missing %s", name, missing);
             else
@@ -180,6 +184,7 @@ bool RgaBlitter::init(bool required)
         m_impl->wrap_fd = wrap_fd;
         m_impl->rotate = rotate;
         m_impl->copy = copy;
+        m_impl->cvtcolor = cvtcolor;
         m_impl->ok = true;
         m_impl->failures = 0;
 
@@ -236,6 +241,7 @@ void RgaBlitter::deinit()
     m_impl->wrap_fd = nullptr;
     m_impl->rotate = nullptr;
     m_impl->copy = nullptr;
+    m_impl->cvtcolor = nullptr;
 #endif
     m_impl->ok = false;
 }
@@ -388,6 +394,65 @@ bool RgaBlitter::rotate_fd(int src_fd, int src_w, int src_h, int src_stride,
     (void)dst_fd;
     (void)dst_stride;
     (void)rotation;
+    return false;
+#endif
+}
+
+bool RgaBlitter::convert_yuv_to_bgra(int src_fd, int src_w, int src_h,
+                                     int src_stride, YuvFormat format,
+                                     void *dst, int dst_stride)
+{
+#if LDESK_HAS_RGA
+    if (m_impl == nullptr || !m_impl->ok || src_fd < 0 || dst == nullptr)
+    {
+        return false;
+    }
+    if (src_w <= 0 || src_h <= 0 || (dst_stride % 4) != 0)
+    {
+        return false;
+    }
+
+    int rga_format = 0;
+    switch (format)
+    {
+    case YuvFormat::Nv12: rga_format = RK_FORMAT_YCbCr_420_SP; break;
+    case YuvFormat::Nv21: rga_format = RK_FORMAT_YCrCb_420_SP; break;
+    case YuvFormat::I420: rga_format = RK_FORMAT_YCbCr_420_P; break;
+    default: return false;
+    }
+
+    const std::lock_guard<std::mutex> lock(m_impl->mutex);
+    rga_buffer_t s = m_impl->wrap_fd(src_fd, src_w, src_h, src_stride, src_h,
+                                     rga_format);
+    rga_buffer_t d = m_impl->wrap(dst, src_w, src_h, dst_stride / 4, src_h,
+                                  RK_FORMAT_BGRA_8888);
+    const IM_STATUS status = m_impl->cvtcolor(s, d, rga_format,
+                                              RK_FORMAT_BGRA_8888,
+                                              IM_COLOR_SPACE_DEFAULT, 1);
+    if (status == IM_STATUS_SUCCESS || status == IM_STATUS_NOERROR)
+    {
+        m_impl->failures = 0;
+        return true;
+    }
+    if (m_impl->failures < 3)
+    {
+        if (m_impl->required)
+            LDESK_LOGE("rga: yuv->bgra %dx%d fmt=0x%x failed (%d)", src_w,
+                       src_h, rga_format, (int)status);
+        else
+            LDESK_LOGW("rga: yuv->bgra %dx%d fmt=0x%x failed (%d)", src_w,
+                       src_h, rga_format, (int)status);
+    }
+    m_impl->failures++;
+    return false;
+#else
+    (void)src_fd;
+    (void)src_w;
+    (void)src_h;
+    (void)src_stride;
+    (void)format;
+    (void)dst;
+    (void)dst_stride;
     return false;
 #endif
 }

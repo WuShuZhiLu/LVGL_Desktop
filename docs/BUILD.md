@@ -115,14 +115,17 @@ usr/lib/aarch64-linux-gnu/libdrm.a   (或 libdrm.so)
 - RGA：`on` 时运行时 dlopen 系统 `librga.so.2`（板机自带），用 RGA 做
   90/180/270 旋转和大块拷贝；启动时做非方形图案自检。板机可用
   `ldesk --check-rga` 单独验证。
-- `dma_buf`：`on` 时使用 `/dev/dma_heap/system` 分配扫描缓冲，并通过
-  `drmPrimeFDToHandle` 直接挂到 DRM；分配失败会启动报错退出。需要 DRM 后端。
-  当前 RGA 的源仍是 LVGL 的 CPU 绘制缓冲，扫描目标已经是 DMA-BUF。
+- `dma_buf`：`on` 时使用 `/dev/dma_heap/system` 同时分配 LVGL 绘制缓冲和
+  扫描缓冲，扫描缓冲通过 `drmPrimeFDToHandle` 挂到 DRM。RGA 旋转/拷贝走
+  fd → fd，不再经过 CPU 拷贝；CPU 兜底路径会做 `DMA_BUF_IOCTL_SYNC`。
+  分配/prime 失败会启动报错退出，需要 DRM 后端。
 - `mpp`：编译期使用 SDK 的 `rockchip/rk_mpi.h` 等头文件，运行时 dlopen
-  板机系统 `librockchip_mpp.so.0`，用于 JPEG 硬解。`on` 时启动会创建/销毁
-  一个 JPEG 解码器做探测，失败直接报错退出。当前只接了 baseline JPEG；
-  progressive JPEG 仍走 libjpeg-turbo（硬件不支持），日志会说明。视频解码
-  后续再扩展。
+  板机系统 `librockchip_mpp.so.0`。`on` 时启动会探测 JPEG 解码上下文，
+  失败直接报错退出。JPEG 图像走 MPP（baseline），progressive JPEG 仍走
+  libjpeg-turbo。
+- 视频不自己写 raw MPP 解复用/解码；优先用板机的 Rockchip ffmpeg
+  （`h264_rkmpp` / `hevc_rkmpp`）。`feature/media-apps` 的播放器已经用
+  ffmpeg CLI，后续在播放器里按 `ffmpeg -decoders` 的结果选择 rkmpp 解码器。
 - `dma2d` / `drm_plane` / `gpu` 后端尚未实现；写成 `on` 会直接报错退出，
   CPU-only 板子保持 `off` 即可。
 

@@ -36,9 +36,9 @@
 - 板机自带 `librga.so.2`，包内不再重复打包。
 - 日志：`rga: loaded (... self-test passed ...)`、`drm: RGA rotation/copy enabled`。
 - `LDESK_DRM_STATS=1` 的统计行新增 `rga=` 计数，用来确认真的走了 RGA。
-- `[accel] dma_buf=on` 时扫描缓冲改用 `/dev/dma_heap/system` + DRM prime，
-  RGA 直接用 dma-buf fd 写入；LVGL 的源缓冲仍是 CPU 绘制缓冲（下一步再做
-  fd 源零拷贝）。
+- `[accel] dma_buf=on` 时 LVGL 绘制缓冲和扫描缓冲都改用
+  `/dev/dma_heap/system` + DRM prime；RGA 走 fd → fd，真正不再经过 CPU
+  拷贝。CPU 兜底会做 `DMA_BUF_IOCTL_SYNC`。
 
 这些解决了旋转/大块拷贝的 CPU 成本，但**没有改变 LVGL 渲染和 app-host 合成路径**。
 
@@ -106,9 +106,9 @@ perf stat -p $(pidof ldesk) sleep 10
 
 ### P2 DMA-BUF / DRM / RGA
 
-- [x] 扫描缓冲 DMA-BUF：dma-heap + `drmPrimeFDToHandle` + RGA fd 目标。
-- [ ] LVGL draw buffer 也改成 DMA-BUF，RGA 源走 fd；需要处理 partial flush
-      的区域偏移/stride。
+- [x] 绘制/扫描缓冲 DMA-BUF：dma-heap + `drmPrimeFDToHandle` + RGA fd → fd。
+- [x] RGA YUV420 → BGRA，替换 MPP 输出后的 CPU 转换。
+- [ ] 视频：优先接板机 ffmpeg 的 `h264_rkmpp` / `hevc_rkmpp`，不在本项目里重复写解复用/解码。
 
 - [x] 用 RGA 替代 `rotate32_tiled()` 的 90/180/270 旋转和大块脏区拷贝；不可用时回退 CPU。
 - [ ] 评估 primary plane rotation 属性；能零拷贝旋转就不走 RGA。
@@ -130,9 +130,13 @@ perf stat -p $(pidof ldesk) sleep 10
 - `mpp=on` 时 `ldesk_image_decode()` 的 JPEG 路径走 MPP，输出 BGRA；
   PNG 仍走 CPU。
 - 启动 `mpp_probe()` 创建/销毁 JPEG 解码器；失败直接 ERROR 退出。
-- 当前 MPP 帧输出支持 NV12/NV21/I420 → BGRA。baseline JPEG 走 MPP；
-  progressive JPEG 仍走 libjpeg-turbo（硬件不支持），会记录 WARN。
-  视频（H.264/H.265）和 RGA 的 YUV→RGB 零拷贝后续再做。
+- MPP 帧输出支持 NV12/NV21/I420；`rga=on` 时用 RGA `imcvtcolor` 直接
+  转 BGRA，只有 `rga=off` 才走 CPU 转换。
+- baseline JPEG 走 MPP；progressive JPEG 仍走 libjpeg-turbo（硬件不支持），
+  会记录 WARN。
+- 视频层优先用板机 Rockchip ffmpeg（`h264_rkmpp`/`hevc_rkmpp`）；
+  `feature/media-apps` 的播放器已经调用 ffmpeg CLI，下一步只做解码器选择和
+  RGA 输出，不重复实现解复用。
 
 ### P4 GPU / MPP
 

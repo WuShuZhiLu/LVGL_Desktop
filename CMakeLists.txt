@@ -249,11 +249,19 @@ target_link_libraries(ldesk_backlight PUBLIC ldesk_settings)
 add_library(ldesk_sysinfo STATIC src/core/sysinfo.cpp)
 target_include_directories(ldesk_sysinfo PUBLIC app-sdk/include)
 
+# ---- 可选 2D 加速库(不依赖 LVGL/DRM,可被显示与图片层共用) ----
+add_library(ldesk_accel STATIC src/display/drm/rga_blitter.cpp)
+target_include_directories(ldesk_accel PUBLIC include third_party/zlog/src)
+target_link_libraries(ldesk_accel PUBLIC ldesk_log)
+target_compile_definitions(ldesk_accel PRIVATE LDESK_HAS_RGA=${LDESK_HAS_RGA})
+if(RGA_INCLUDE_DIR)
+    target_include_directories(ldesk_accel PRIVATE "${RGA_INCLUDE_DIR}")
+endif()
+
 # ---- 显示后端库(Shell 与 app-host 共用) ----
 add_library(ldesk_display STATIC
     src/display/factory.cpp
     src/cast/frame_shm.cpp
-    src/display/drm/rga_blitter.cpp
 )
 if(LDESK_HAS_DRM)
     target_sources(ldesk_display PRIVATE src/display/drm/drm_backend.cpp)
@@ -270,16 +278,12 @@ target_include_directories(ldesk_display PUBLIC
     ${LIBDRM_INCLUDE_DIRS}
     ${CMAKE_CURRENT_BINARY_DIR}
 )
-if(RGA_INCLUDE_DIR)
-    target_include_directories(ldesk_display PRIVATE "${RGA_INCLUDE_DIR}")
-endif()
 target_compile_definitions(ldesk_display PUBLIC
     LDESK_HAS_DRM=${LDESK_HAS_DRM}
     LDESK_HAS_FBDEV=${LDESK_HAS_FBDEV}
     LDESK_HAS_SIM=$<BOOL:${LDESK_BUILD_SIM}>
-    LDESK_HAS_RGA=${LDESK_HAS_RGA}
 )
-target_link_libraries(ldesk_display PUBLIC lvgl::lvgl ldesk_log rt)
+target_link_libraries(ldesk_display PUBLIC lvgl::lvgl ldesk_log ldesk_accel rt)
 if(LDESK_HAS_DRM)
     target_link_libraries(ldesk_display PUBLIC "${LIBDRM_LIBRARY}")
 endif()
@@ -404,7 +408,7 @@ target_include_directories(ldesk_image SYSTEM PUBLIC
     ${CMAKE_CURRENT_BINARY_DIR}/third_party/lvgl
     ${CMAKE_CURRENT_BINARY_DIR}/third_party/libpng
 )
-target_link_libraries(ldesk_image PUBLIC ldesk_log png_static jpeg-static)
+target_link_libraries(ldesk_image PUBLIC ldesk_log ldesk_accel png_static jpeg-static)
 
 # LVGL 内置 libpng/libjpeg-turbo 适配(src/libs/libpng、libjpeg_turbo)需要链接同一套库
 add_dependencies(lvgl ldesk_jpeg_turbo)

@@ -115,7 +115,8 @@ int main(int argc, char *argv[])
         }
         if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0)
         {
-            printf("usage: ldesk [config.ini] [--version] [--check-rga] [--check-mpp]\n");
+            printf("usage: ldesk [config.ini] [--version] [--check-rga] "
+                   "[--check-mpp]\n");
             return 0;
         }
         if (arg[0] == '-')
@@ -177,11 +178,14 @@ int main(int argc, char *argv[])
     setenv("LDESK_RGA", conf.accel.rga.c_str(), 1);
     setenv("LDESK_DMA_BUF", conf.accel.dma_buf.c_str(), 1);
     setenv("LDESK_MPP", conf.accel.mpp.c_str(), 1);
-    if (conf.accel.mpp == "on" && !ldesk::mpp_probe())
+    if (conf.accel.mpp == "on")
     {
-        LDESK_LOGE("accel: mpp=on but MPP JPEG decoder initialization failed");
-        log_deinit();
-        return 1;
+        if (!ldesk::mpp_probe())
+        {
+            LDESK_LOGE("accel: mpp=on but MPP JPEG decoder initialization failed");
+            log_deinit();
+            return 1;
+        }
     }
 
     ldesk_settings_init(nullptr);

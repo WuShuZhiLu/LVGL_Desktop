@@ -325,11 +325,30 @@ lv_display_t *DrmDisplayBackend::create_display()
     if (m_bufs[m_back].map == nullptr) return nullptr;
 
     m_draw_size = (size_t)m_width * m_height * 4U;
-    m_draw_buf = malloc(m_draw_size);
-    if (m_draw_buf == nullptr)
+    if (m_dma_buf)
     {
-        LDESK_LOGE("alloc lv draw buffer failed");
-        return nullptr;
+        m_draw_fd = dma_heap_alloc(m_draw_size);
+        if (m_draw_fd < 0) return nullptr;
+        m_draw_buf = mmap(nullptr, m_draw_size, PROT_READ | PROT_WRITE,
+                          MAP_SHARED, m_draw_fd, 0);
+        if (m_draw_buf == MAP_FAILED)
+        {
+            m_draw_buf = nullptr;
+            close(m_draw_fd);
+            m_draw_fd = -1;
+            LDESK_LOGE("mmap lv dma-buf draw failed");
+            return nullptr;
+        }
+        m_draw_dma = true;
+    }
+    else
+    {
+        m_draw_buf = malloc(m_draw_size);
+        if (m_draw_buf == nullptr)
+        {
+            LDESK_LOGE("alloc lv draw buffer failed");
+            return nullptr;
+        }
     }
 
     m_display = lv_display_create(m_width, m_height);
@@ -359,7 +378,14 @@ void DrmDisplayBackend::deinit()
         close(m_fd);
         m_fd = -1;
     }
-    free(m_draw_buf);
+    if (m_draw_buf != nullptr)
+    {
+        if (m_draw_dma) munmap(m_draw_buf, m_draw_size);
+        else free(m_draw_buf);
+    }
+    if (m_draw_fd >= 0) close(m_draw_fd);
+    m_draw_fd = -1;
+    m_draw_dma = false;
     m_draw_buf = nullptr;
     m_draw_size = 0;
     free(m_rot_buf);
@@ -1169,6 +1195,12 @@ void DrmDisplayBackend::flush_cb(lv_display_t *disp, const lv_area_t *area,
 void DrmDisplayBackend::flush(lv_display_t *disp, const lv_area_t *area,
                               uint8_t *px_map)
 {
+    if (!m_frame_started && m_draw_dma && m_rga.available())
+    {
+        /* LVGL has finished writing this frame through the CPU mmap. */
+        dma_sync_cpu_write_end(m_draw_fd);
+    }
+
     if (!m_frame_started)
     {
         /* 等上一帧 flip 完成,再把上一帧的脏区域从 front 同步到 back。
@@ -1223,6 +1255,9 @@ void DrmDisplayBackend::flush(lv_display_t *disp, const lv_area_t *area,
     }
 
     const Buffer &buf = m_bufs[m_back];
+    const bool draw_fd_source = m_draw_dma && buf.dma &&
+                                px_map == m_draw_buf &&
+                                src_stride == (uint32_t)w * 4U;
     bool written = false;
     bool cpu_wrote = false;
     if (rot != LV_DISPLAY_ROTATION_0)
@@ -1238,7 +1273,11 @@ void DrmDisplayBackend::flush(lv_display_t *disp, const lv_area_t *area,
                            (size_t)area->x1 * 4U;
             if (m_rga.available())
             {
-                if (buf.dma)
+                if (draw_fd_source)
+                    written = m_rga.rotate_fd(m_draw_fd, w, h, (int)src_stride,
+                                              buf.dma_fd, (int)buf.pitch,
+                                              (int)rot);
+                else if (buf.dma)
                     written = m_rga.rotate_to_fd(px_map, w, h, (int)src_stride,
                                                  buf.dma_fd, (int)buf.pitch,
                                                  (int)rot);
@@ -1285,7 +1324,10 @@ void DrmDisplayBackend::flush(lv_display_t *disp, const lv_area_t *area,
         uint8_t *dst = static_cast<uint8_t *>(buf.map) +
                        (size_t)area->y1 * buf.pitch +
                        (size_t)area->x1 * 4U;
-        if (buf.dma)
+        if (draw_fd_source)
+            written = m_rga.copy_fd(m_draw_fd, w, h, (int)src_stride,
+                                    buf.dma_fd, (int)buf.pitch);
+        else if (buf.dma)
             written = m_rga.copy_to_fd(px_map, w, h, (int)src_stride,
                                        buf.dma_fd, (int)buf.pitch);
         else

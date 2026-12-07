@@ -104,6 +104,8 @@ private:
     lv_display_t *m_display = nullptr;
     void *m_draw_buf = nullptr;
     size_t m_draw_size = 0;
+    int m_draw_fd = -1;
+    bool m_draw_dma = false;
     void *m_rot_buf = nullptr;
     size_t m_rot_cap = 0;
     bool m_dma_buf = false;

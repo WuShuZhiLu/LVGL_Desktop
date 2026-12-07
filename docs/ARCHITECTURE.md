@@ -545,6 +545,7 @@ API 必须复用这套枚举,不再定义 1/2/3 这类局部错误码。
 
 - [x] RGA 旋转/大块拷贝（可选，启动自检，失败回退 CPU）
 - [x] MPP JPEG 硬解（可选，启动探测，失败退出）
+- [ ] 视频：优先 ffmpeg rkmpp 硬解（播放器在 feature/media-apps）
 - [ ] DMA2D、DRM plane、可选 GPU 后端
 - RK3588S / DSI 480x800 验证
 - 480x800、800x480、1024x600、1920x1080 矩阵
