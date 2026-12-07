@@ -80,14 +80,15 @@ struct ConfInput
 
 /**
  * @brief 加速器配置
- * @note  auto = 运行时探测,探测失败回落 CPU;off = 强制禁用
+ * @note  on = 必须调用成功,失败则启动报错退出;off = 只用 CPU。
+ *        按板子能力显式配置,不做 auto 探测。
  */
 struct ConfAccel
 {
     std::string rga = "off";         ///< Rockchip RGA: on|off
-    std::string dma2d = "auto";      ///< STM32 DMA2D / 同类 2D 加速器
-    std::string drm_plane = "auto";  ///< DRM overlay/plane 零拷贝合成
-    std::string gpu = "auto";        ///< GPU/EGL 合成(预留)
+    std::string dma2d = "off";       ///< DMA2D: on|off(尚未实现)
+    std::string drm_plane = "off";   ///< DRM plane 合成: on|off(部分实现)
+    std::string gpu = "off";         ///< GPU/EGL 合成: on|off(尚未实现)
 };
 
 /**

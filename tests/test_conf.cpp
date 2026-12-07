@@ -43,7 +43,7 @@ static const char *kValid =
     "[accel]\n"
     "rga = on\n"
     "dma2d = off\n"
-    "drm_plane = auto\n"
+    "drm_plane = off\n"
     "gpu = off\n"
     "[apps]\n"
     "dir = /opt/ldesk/apps\n"

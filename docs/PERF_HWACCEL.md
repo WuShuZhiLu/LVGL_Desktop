@@ -30,8 +30,9 @@
 - 用于 90/180/270 旋转，以及面积 ≥ 16K 像素的脏区拷贝；小区域仍走 CPU。
 - 启动时用 128x128 图案做旋转/拷贝自检，并自动尝试 90/270 两种方向映射；
   自检失败、库缺失或单次失败都会回退 CPU。
-- 配置：`[accel] rga = on|off`。`on` 是硬要求：系统 `librga.so.2` 缺失或
-  自检失败时 `ldesk` 直接启动失败，不回退 CPU；`off` 走 CPU。
+- 配置：所有加速器统一 `on|off`，不做 auto。`on` 是硬要求：对应后端
+  缺失或自检失败时 `ldesk` 直接启动失败，不回退 CPU；`off` 走 CPU。
+  `dma2d/drm_plane/gpu` 尚未实现，写成 `on` 会报错。
 - 板机自带 `librga.so.2`，包内不再重复打包。
 - 日志：`rga: loaded (... self-test passed ...)`、`drm: RGA rotation/copy enabled`。
 - `LDESK_DRM_STATS=1` 的统计行新增 `rga=` 计数，用来确认真的走了 RGA。

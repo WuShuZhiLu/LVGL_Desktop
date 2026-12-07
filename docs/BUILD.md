@@ -109,10 +109,14 @@ usr/lib/aarch64-linux-gnu/libdrm.a   (或 libdrm.so)
 - `[input] touch = auto` 时由 libinput 枚举触摸设备，也可写显式 `/dev/input/...`。
 - libinput 只做设备和触点归一化；跟手返回/回桌面由 ldesk 的 swipe controller 完成。
 - `LV_DEF_REFR_PERIOD = 16`，输入读取和渲染按 ~60Hz 调度。
-- RGA 为显式开关：`[accel] rga = on|off`。`on` 时运行时 dlopen 系统
-  `librga.so.2`（板机自带），用 RGA 做 90/180/270 旋转和大块拷贝；启动时做
-  非方形图案自检。自检或加载失败会直接让 `ldesk` 启动失败退出，**不回退 CPU**。
-  `off` 时完全走 CPU。板机可用 `ldesk --check-rga` 单独验证。
+- 所有加速器都是显式 `on|off`，按板子能力配置，不做 auto 探测：
+  - `on`：必须调用成功；库/驱动/自检失败则 `ldesk` 启动失败退出，不回退 CPU。
+  - `off`：只用 CPU。
+- RGA：`on` 时运行时 dlopen 系统 `librga.so.2`（板机自带），用 RGA 做
+  90/180/270 旋转和大块拷贝；启动时做非方形图案自检。板机可用
+  `ldesk --check-rga` 单独验证。
+- `dma2d` / `drm_plane` / `gpu` 后端尚未实现；写成 `on` 会直接报错退出，
+  CPU-only 板子保持 `off` 即可。
 
 ## 构建产物
 

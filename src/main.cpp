@@ -133,6 +133,24 @@ int main(int argc, char *argv[])
     /* Settings → Display stores the user's orientation in settings.ini.  It
        wins over the board default in ldesk.ini; the display backend only reads
        the effective rotation at startup, so a change re-execs the Shell. */
+    if (conf.accel.dma2d == "on")
+    {
+        LDESK_LOGE("accel: dma2d=on but this build has no DMA2D backend");
+        log_deinit();
+        return 1;
+    }
+    if (conf.accel.drm_plane == "on")
+    {
+        LDESK_LOGE("accel: drm_plane=on but DRM plane composition is not implemented");
+        log_deinit();
+        return 1;
+    }
+    if (conf.accel.gpu == "on")
+    {
+        LDESK_LOGE("accel: gpu=on but the GPU/EGL backend is not implemented");
+        log_deinit();
+        return 1;
+    }
     setenv("LDESK_RGA", conf.accel.rga.c_str(), 1);
 
     ldesk_settings_init(nullptr);
