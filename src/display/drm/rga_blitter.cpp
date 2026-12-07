@@ -28,6 +28,7 @@ constexpr int kMinPixels = 16 * 1024;
 struct RgaBlitter::Impl
 {
     bool ok = false;
+    bool required = false;
     bool swap_rot = false;
     int failures = 0;
     std::mutex mutex;
@@ -124,9 +125,10 @@ bool self_test_copy(RgaBlitter &blitter)
 } /* namespace */
 #endif
 
-bool RgaBlitter::init()
+bool RgaBlitter::init(bool required)
 {
     if (m_impl == nullptr) return false;
+    m_impl->required = required;
     if (m_impl->ok) return true;
 
 #if LDESK_HAS_RGA
@@ -142,8 +144,12 @@ bool RgaBlitter::init()
         if (handle == nullptr)
         {
             const char *reason = dlerror();
-            LDESK_LOGW("rga: dlopen %s failed: %s", name,
-                       reason != nullptr ? reason : "unknown");
+            if (required)
+                LDESK_LOGE("rga: dlopen %s failed: %s", name,
+                           reason != nullptr ? reason : "unknown");
+            else
+                LDESK_LOGW("rga: dlopen %s failed: %s", name,
+                           reason != nullptr ? reason : "unknown");
             continue;
         }
         auto wrap = reinterpret_cast<decltype(&wrapbuffer_virtualaddr_t)>(
@@ -154,7 +160,13 @@ bool RgaBlitter::init()
             dlsym(handle, "imcopy_t"));
         if (wrap == nullptr || rotate == nullptr || copy == nullptr)
         {
-            LDESK_LOGW("rga: %s is missing im2d symbols", name);
+            const char *missing = wrap == nullptr ? "wrapbuffer_virtualaddr_t"
+                                  : rotate == nullptr ? "imrotate_t"
+                                  : "imcopy_t";
+            if (required)
+                LDESK_LOGE("rga: %s is missing %s", name, missing);
+            else
+                LDESK_LOGW("rga: %s is missing %s", name, missing);
             dlclose(handle);
             continue;
         }
@@ -179,7 +191,10 @@ bool RgaBlitter::init()
         }
         if (!verified)
         {
-            LDESK_LOGW("rga: self-test failed");
+            if (required)
+                LDESK_LOGE("rga: self-test failed (rotation/copy mismatch)");
+            else
+                LDESK_LOGW("rga: self-test failed (rotation/copy mismatch)");
             m_impl->ok = false;
             dlclose(handle);
             m_impl->handle = nullptr;
@@ -189,9 +204,15 @@ bool RgaBlitter::init()
                    (int)m_impl->swap_rot);
         return true;
     }
-    LDESK_LOGW("rga: not available");
+    if (required)
+        LDESK_LOGE("rga: not available");
+    else
+        LDESK_LOGW("rga: not available");
 #else
-    LDESK_LOGW("rga: built without RGA support");
+    if (required)
+        LDESK_LOGE("rga: built without RGA support");
+    else
+        LDESK_LOGW("rga: built without RGA support");
 #endif
     return false;
 }
@@ -271,8 +292,12 @@ bool RgaBlitter::rotate(const void *src, int src_w, int src_h, int src_stride,
     }
     if (m_impl->failures < 3)
     {
-        LDESK_LOGW("rga: rotate %dx%d r%d failed (%d)", src_w, src_h, rotation,
-                   (int)status);
+        if (m_impl->required)
+            LDESK_LOGE("rga: rotate %dx%d r%d failed (%d)", src_w, src_h,
+                       rotation, (int)status);
+        else
+            LDESK_LOGW("rga: rotate %dx%d r%d failed (%d)", src_w, src_h,
+                       rotation, (int)status);
     }
     m_impl->failures++;
     return false;
@@ -316,7 +341,10 @@ bool RgaBlitter::copy(const void *src, int width, int height, int src_stride,
     }
     if (m_impl->failures < 3)
     {
-        LDESK_LOGW("rga: copy %dx%d failed (%d)", width, height, (int)status);
+        if (m_impl->required)
+            LDESK_LOGE("rga: copy %dx%d failed (%d)", width, height, (int)status);
+        else
+            LDESK_LOGW("rga: copy %dx%d failed (%d)", width, height, (int)status);
     }
     m_impl->failures++;
     return false;

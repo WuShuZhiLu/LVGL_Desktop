@@ -232,7 +232,7 @@ bool DrmDisplayBackend::init(const ConfDisplay &conf)
                               strcmp(rga_mode, "on") == 0;
     if (rga_required)
     {
-        if (!m_rga.init())
+        if (!m_rga.init(rga_required))
         {
             LDESK_LOGE("drm: RGA required by config but initialization failed");
             return false;

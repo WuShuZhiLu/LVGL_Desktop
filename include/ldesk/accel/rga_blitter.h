@@ -22,8 +22,9 @@ public:
     RgaBlitter(const RgaBlitter &) = delete;
     RgaBlitter &operator=(const RgaBlitter &) = delete;
 
-    /** Try to load librga. Safe to call multiple times. */
-    bool init();
+    /** Try to load librga. Safe to call multiple times.
+     *  required=true raises failures to error level (the caller will exit). */
+    bool init(bool required = false);
     void deinit();
     bool available() const;
 

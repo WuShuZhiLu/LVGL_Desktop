@@ -112,7 +112,7 @@ usr/lib/aarch64-linux-gnu/libdrm.a   (或 libdrm.so)
 - RGA 为显式开关：`[accel] rga = on|off`。`on` 时运行时 dlopen 系统
   `librga.so.2`（板机自带），用 RGA 做 90/180/270 旋转和大块拷贝；启动时做
   非方形图案自检。自检或加载失败会直接让 `ldesk` 启动失败退出，**不回退 CPU**。
-  `off` 时完全走 CPU。
+  `off` 时完全走 CPU。板机可用 `ldesk --check-rga` 单独验证。
 
 ## 构建产物
 

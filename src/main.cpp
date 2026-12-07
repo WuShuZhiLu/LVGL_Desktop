@@ -12,6 +12,7 @@
 #include <ldesk/core/crash.h>
 #include <ldesk/core/log.h>
 #include <ldesk/display/display_backend.h>
+#include <ldesk/accel/rga_blitter.h>
 #include <ldesk/input/input_router.h>
 #include <ldesk/shell/shell.h>
 #include <ldesk/settings.h>
@@ -94,9 +95,18 @@ int main(int argc, char *argv[])
             printf("============================================================\n");
             return 0;
         }
+        if (strcmp(arg, "--check-rga") == 0)
+        {
+            RgaBlitter rga;
+            const bool ok = rga.init(true);
+            if (ok) LDESK_LOGI("rga: check passed");
+            else LDESK_LOGE("rga: check failed");
+            log_deinit();
+            return ok ? 0 : 1;
+        }
         if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0)
         {
-            printf("usage: ldesk [config.ini] [--version]\n");
+            printf("usage: ldesk [config.ini] [--version] [--check-rga]\n");
             return 0;
         }
         if (arg[0] == '-')
