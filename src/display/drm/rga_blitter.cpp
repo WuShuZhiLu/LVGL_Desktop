@@ -1,0 +1,334 @@
+/**
+ * @file    rga_blitter.cpp
+ * @brief   Optional Rockchip RGA rotation/copy accelerator
+ */
+#include <ldesk/accel/rga_blitter.h>
+#include <ldesk/core/log.h>
+
+#include <dlfcn.h>
+
+#include <cstring>
+#include <mutex>
+#include <vector>
+
+#if LDESK_HAS_RGA
+#include <im2d.h>
+#endif
+
+namespace ldesk
+{
+
+namespace
+{
+
+constexpr int kMinPixels = 16 * 1024;
+
+} /* namespace */
+
+struct RgaBlitter::Impl
+{
+    bool ok = false;
+    bool swap_rot = false;
+    int failures = 0;
+    std::mutex mutex;
+
+#if LDESK_HAS_RGA
+    void *handle = nullptr;
+    decltype(&wrapbuffer_virtualaddr_t) wrap = nullptr;
+    decltype(&imrotate_t) rotate = nullptr;
+    decltype(&imcopy_t) copy = nullptr;
+#endif
+};
+
+RgaBlitter::RgaBlitter() : m_impl(new Impl()) {}
+
+RgaBlitter::~RgaBlitter()
+{
+    deinit();
+    delete m_impl;
+    m_impl = nullptr;
+}
+
+#if LDESK_HAS_RGA
+namespace
+{
+
+void ref_rotate(const uint32_t *src, int sw, int sh, int src_stride,
+                uint32_t *dst, int dw, int dh, int dst_stride, int rotation)
+{
+    (void)dh;
+    if (rotation == 180)
+    {
+        for (int y = 0; y < sh; y++)
+            for (int x = 0; x < sw; x++)
+                dst[(sh - 1 - y) * dst_stride + (sw - 1 - x)] =
+                    src[y * src_stride + x];
+        return;
+    }
+    if (rotation == 90)
+    {
+        /* 90 degrees counter-clockwise, matching lv_draw_sw_rotate(). */
+        for (int y = 0; y < sh; y++)
+            for (int x = 0; x < sw; x++)
+                dst[(sw - 1 - x) * dst_stride + y] = src[y * src_stride + x];
+    }
+    else
+    {
+        /* 90 degrees clockwise. */
+        for (int y = 0; y < sh; y++)
+            for (int x = 0; x < sw; x++)
+                dst[x * dst_stride + (sh - 1 - y)] = src[y * src_stride + x];
+    }
+}
+
+bool self_test(RgaBlitter &blitter, int rotation)
+{
+    constexpr int kSrcW = 256;
+    constexpr int kSrcH = 128;
+    const int dst_w = (rotation == 90 || rotation == 270) ? kSrcH : kSrcW;
+    const int dst_h = (rotation == 90 || rotation == 270) ? kSrcW : kSrcH;
+    std::vector<uint32_t> src((size_t)kSrcW * kSrcH);
+    std::vector<uint32_t> dst((size_t)dst_w * dst_h, 0);
+    std::vector<uint32_t> ref((size_t)dst_w * dst_h, 0);
+    for (int y = 0; y < kSrcH; y++)
+        for (int x = 0; x < kSrcW; x++)
+            src[(size_t)y * kSrcW + x] =
+                0xFF000000U | ((uint32_t)y << 16) | ((uint32_t)x << 8) |
+                (uint32_t)(x ^ y);
+
+    ref_rotate(src.data(), kSrcW, kSrcH, kSrcW, ref.data(), dst_w, dst_h,
+               dst_w, rotation);
+    if (!blitter.rotate(src.data(), kSrcW, kSrcH, kSrcW * 4,
+                        dst.data(), dst_w * 4, rotation))
+    {
+        return false;
+    }
+    return memcmp(dst.data(), ref.data(), dst.size() * 4) == 0;
+}
+
+bool self_test_copy(RgaBlitter &blitter)
+{
+    constexpr int kSize = 128;
+    std::vector<uint32_t> src((size_t)kSize * kSize);
+    std::vector<uint32_t> dst((size_t)kSize * kSize, 0);
+    for (size_t i = 0; i < src.size(); i++)
+        src[i] = 0xFF000000U | ((uint32_t)i * 2654435761U);
+    if (!blitter.copy(src.data(), kSize, kSize, kSize * 4,
+                      dst.data(), kSize * 4))
+    {
+        return false;
+    }
+    return memcmp(dst.data(), src.data(), src.size() * 4) == 0;
+}
+
+} /* namespace */
+#endif
+
+bool RgaBlitter::init()
+{
+    if (m_impl == nullptr) return false;
+    if (m_impl->ok) return true;
+
+#if LDESK_HAS_RGA
+    const char *names[] = {
+        "/opt/ldesk/lib/librga.so.2",
+        "librga.so.2",
+        "librga.so.1",
+        "librga.so",
+    };
+    for (const char *name : names)
+    {
+        void *handle = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+        if (handle == nullptr)
+        {
+            const char *reason = dlerror();
+            LDESK_LOGW("rga: dlopen %s failed: %s", name,
+                       reason != nullptr ? reason : "unknown");
+            continue;
+        }
+        auto wrap = reinterpret_cast<decltype(&wrapbuffer_virtualaddr_t)>(
+            dlsym(handle, "wrapbuffer_virtualaddr_t"));
+        auto rotate = reinterpret_cast<decltype(&imrotate_t)>(
+            dlsym(handle, "imrotate_t"));
+        auto copy = reinterpret_cast<decltype(&imcopy_t)>(
+            dlsym(handle, "imcopy_t"));
+        if (wrap == nullptr || rotate == nullptr || copy == nullptr)
+        {
+            LDESK_LOGW("rga: %s is missing im2d symbols", name);
+            dlclose(handle);
+            continue;
+        }
+        m_impl->handle = handle;
+        m_impl->wrap = wrap;
+        m_impl->rotate = rotate;
+        m_impl->copy = copy;
+        m_impl->ok = true;
+        m_impl->failures = 0;
+
+        /* A wrong 90/270 mapping silently shows an upside-down/sideways
+           frame. Try both directions and keep the one that matches LVGL. */
+        bool verified = false;
+        for (int attempt = 0; attempt < 2 && !verified; attempt++)
+        {
+            m_impl->swap_rot = attempt == 1;
+            if (self_test(*this, 90) && self_test(*this, 270) &&
+                self_test(*this, 180) && self_test_copy(*this))
+            {
+                verified = true;
+            }
+        }
+        if (!verified)
+        {
+            LDESK_LOGW("rga: self-test failed, keeping CPU path");
+            m_impl->ok = false;
+            dlclose(handle);
+            m_impl->handle = nullptr;
+            continue;
+        }
+        LDESK_LOGI("rga: loaded (%s, self-test passed, rot_swap=%d)", name,
+                   (int)m_impl->swap_rot);
+        return true;
+    }
+    LDESK_LOGW("rga: not available, CPU rotation/copy stays active");
+#else
+    LDESK_LOGI("rga: built without RGA support, CPU path active");
+#endif
+    return false;
+}
+
+void RgaBlitter::deinit()
+{
+    if (m_impl == nullptr) return;
+#if LDESK_HAS_RGA
+    if (m_impl->handle != nullptr)
+    {
+        dlclose(m_impl->handle);
+        m_impl->handle = nullptr;
+    }
+    m_impl->wrap = nullptr;
+    m_impl->rotate = nullptr;
+    m_impl->copy = nullptr;
+#endif
+    m_impl->ok = false;
+}
+
+bool RgaBlitter::available() const
+{
+    return m_impl != nullptr && m_impl->ok;
+}
+
+bool RgaBlitter::rotate(const void *src, int src_w, int src_h, int src_stride,
+                        void *dst, int dst_stride, int rotation)
+{
+#if LDESK_HAS_RGA
+    if (m_impl == nullptr || !m_impl->ok || src == nullptr || dst == nullptr)
+    {
+        return false;
+    }
+    if (src_w <= 0 || src_h <= 0 || src_w * src_h < kMinPixels)
+    {
+        return false;
+    }
+    if ((src_stride % 4) != 0 || (dst_stride % 4) != 0) return false;
+
+    int rga_rotation = 0;
+    int dst_w = src_w;
+    int dst_h = src_h;
+    switch (rotation)
+    {
+    case 90:
+        /* LVGL's ROTATION_90 is 90 degrees counter-clockwise. The self-test
+           below flips this mapping if a board's RGA uses the other direction. */
+        rga_rotation = m_impl->swap_rot ? IM_HAL_TRANSFORM_ROT_90
+                                         : IM_HAL_TRANSFORM_ROT_270;
+        dst_w = src_h;
+        dst_h = src_w;
+        break;
+    case 180:
+        rga_rotation = IM_HAL_TRANSFORM_ROT_180;
+        break;
+    case 270:
+        rga_rotation = m_impl->swap_rot ? IM_HAL_TRANSFORM_ROT_270
+                                         : IM_HAL_TRANSFORM_ROT_90;
+        dst_w = src_h;
+        dst_h = src_w;
+        break;
+    default:
+        return false;
+    }
+
+    const std::lock_guard<std::mutex> lock(m_impl->mutex);
+    rga_buffer_t s = m_impl->wrap(const_cast<void *>(src), src_w, src_h,
+                                  src_stride / 4, src_h,
+                                  RK_FORMAT_BGRA_8888);
+    rga_buffer_t d = m_impl->wrap(dst, dst_w, dst_h, dst_stride / 4, dst_h,
+                                  RK_FORMAT_BGRA_8888);
+    const IM_STATUS status = m_impl->rotate(s, d, rga_rotation, 1);
+    if (status == IM_STATUS_SUCCESS || status == IM_STATUS_NOERROR)
+    {
+        m_impl->failures = 0;
+        return true;
+    }
+    if (m_impl->failures < 3)
+    {
+        LDESK_LOGW("rga: rotate %dx%d r%d failed (%d)", src_w, src_h, rotation,
+                   (int)status);
+    }
+    m_impl->failures++;
+    return false;
+#else
+    (void)src;
+    (void)src_w;
+    (void)src_h;
+    (void)src_stride;
+    (void)dst;
+    (void)dst_stride;
+    (void)rotation;
+    return false;
+#endif
+}
+
+bool RgaBlitter::copy(const void *src, int width, int height, int src_stride,
+                      void *dst, int dst_stride)
+{
+#if LDESK_HAS_RGA
+    if (m_impl == nullptr || !m_impl->ok || src == nullptr || dst == nullptr)
+    {
+        return false;
+    }
+    if (width <= 0 || height <= 0 || width * height < kMinPixels)
+    {
+        return false;
+    }
+    if ((src_stride % 4) != 0 || (dst_stride % 4) != 0) return false;
+
+    const std::lock_guard<std::mutex> lock(m_impl->mutex);
+    rga_buffer_t s = m_impl->wrap(const_cast<void *>(src), width, height,
+                                  src_stride / 4, height,
+                                  RK_FORMAT_BGRA_8888);
+    rga_buffer_t d = m_impl->wrap(dst, width, height, dst_stride / 4, height,
+                                  RK_FORMAT_BGRA_8888);
+    const IM_STATUS status = m_impl->copy(s, d, 1);
+    if (status == IM_STATUS_SUCCESS || status == IM_STATUS_NOERROR)
+    {
+        m_impl->failures = 0;
+        return true;
+    }
+    if (m_impl->failures < 3)
+    {
+        LDESK_LOGW("rga: copy %dx%d failed (%d)", width, height, (int)status);
+    }
+    m_impl->failures++;
+    return false;
+#else
+    (void)src;
+    (void)width;
+    (void)height;
+    (void)src_stride;
+    (void)dst;
+    (void)dst_stride;
+    return false;
+#endif
+}
+
+} /* namespace ldesk */

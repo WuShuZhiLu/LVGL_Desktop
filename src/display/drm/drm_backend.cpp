@@ -227,6 +227,15 @@ bool DrmDisplayBackend::init(const ConfDisplay &conf)
     m_front = 0;
     m_back = 1;
     init_cursor_plane();
+    const char *rga_mode = getenv("LDESK_RGA");
+    if (rga_mode != nullptr && strcmp(rga_mode, "off") == 0)
+    {
+        LDESK_LOGI("drm: RGA disabled by config");
+    }
+    else if (m_rga.init())
+    {
+        LDESK_LOGI("drm: RGA rotation/copy enabled");
+    }
     const char *stats = getenv("LDESK_DRM_STATS");
     m_stats_enabled = stats != nullptr && strcmp(stats, "1") == 0;
     LDESK_LOGI("%s %ux%u@%uHz crtc=%u stride=%u dpi=%d rotation=%d double-buffer",
@@ -1014,16 +1023,18 @@ void DrmDisplayBackend::present()
             const double present_ms = (double)m_stats_present_us /
                                       (1000.0 * m_stats_frames);
             LDESK_LOGI("drm: stats fps=%.1f frame=%.2fms flush=%.2fms/%llu "
-                       "present=%.2fms flip=%d",
+                       "present=%.2fms flip=%d rga=%llu",
                        fps, frame_ms, flush_ms,
                        (unsigned long long)m_stats_flush_calls, present_ms,
-                       m_page_flip ? 1 : 0);
+                       m_page_flip ? 1 : 0,
+                       (unsigned long long)m_stats_rga_calls);
             m_stats_frames = 0;
             m_stats_interval_ms = 0;
             m_stats_last_present_ms = 0;
             m_stats_flush_us = 0;
             m_stats_flush_calls = 0;
             m_stats_present_us = 0;
+            m_stats_rga_calls = 0;
         }
     }
 }
@@ -1101,9 +1112,19 @@ void DrmDisplayBackend::flush(lv_display_t *disp, const lv_area_t *area,
             uint8_t *dst = static_cast<uint8_t *>(buf.map) +
                            (size_t)area->y1 * buf.pitch +
                            (size_t)area->x1 * 4U;
-            written = rotate32_tiled(px_map, dst, w, h,
-                                     (int32_t)src_stride, (int32_t)buf.pitch,
-                                     rot);
+            if (m_rga.available() &&
+                m_rga.rotate(px_map, w, h, (int)src_stride, dst,
+                             (int)buf.pitch, (int)rot))
+            {
+                written = true;
+                m_stats_rga_calls++;
+            }
+            if (!written)
+            {
+                written = rotate32_tiled(px_map, dst, w, h,
+                                         (int32_t)src_stride,
+                                         (int32_t)buf.pitch, rot);
+            }
         }
         if (!written)
         {
@@ -1127,6 +1148,18 @@ void DrmDisplayBackend::flush(lv_display_t *disp, const lv_area_t *area,
             const int32_t tmp = w;
             w = h;
             h = tmp;
+        }
+    }
+
+    if (!written && px == 4 && m_rga.available())
+    {
+        uint8_t *dst = static_cast<uint8_t *>(buf.map) +
+                       (size_t)area->y1 * buf.pitch +
+                       (size_t)area->x1 * 4U;
+        if (m_rga.copy(px_map, w, h, (int)src_stride, dst, (int)buf.pitch))
+        {
+            written = true;
+            m_stats_rga_calls++;
         }
     }
 

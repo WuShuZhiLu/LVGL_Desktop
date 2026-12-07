@@ -50,6 +50,7 @@ cp "$ROOT/resources/wallpapers/"* "$PKG/files/opt/ldesk/wallpapers/"
 cp "$ROOT/resources/fonts/"*.ttf "$PKG/files/opt/ldesk/fonts/"
 cp "$ROOT/resources/fonts/"*.txt "$PKG/files/opt/ldesk/fonts/"
 cp -a "$ROOT/resources/libinput/arm64/." "$PKG/files/opt/ldesk/lib/"
+cp -a "$ROOT/resources/rga/arm64/." "$PKG/files/opt/ldesk/lib/"
 # libinput 1.20 hard-codes /usr/share/libinput; the quirks must ship with it.
 mkdir -p "$PKG/files/share/libinput"
 cp "$ROOT/resources/libinput/quirks/"*.quirks "$PKG/files/share/libinput/"

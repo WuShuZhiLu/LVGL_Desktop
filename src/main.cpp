@@ -123,6 +123,8 @@ int main(int argc, char *argv[])
     /* Settings → Display stores the user's orientation in settings.ini.  It
        wins over the board default in ldesk.ini; the display backend only reads
        the effective rotation at startup, so a change re-execs the Shell. */
+    setenv("LDESK_RGA", conf.accel.rga.c_str(), 1);
+
     ldesk_settings_init(nullptr);
     {
         const char *saved_rotation = ldesk_settings_get("display.rotation", "");

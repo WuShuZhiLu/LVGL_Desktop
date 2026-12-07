@@ -109,6 +109,10 @@ usr/lib/aarch64-linux-gnu/libdrm.a   (或 libdrm.so)
 - `[input] touch = auto` 时由 libinput 枚举触摸设备，也可写显式 `/dev/input/...`。
 - libinput 只做设备和触点归一化；跟手返回/回桌面由 ldesk 的 swipe controller 完成。
 - `LV_DEF_REFR_PERIOD = 16`，输入读取和渲染按 ~60Hz 调度。
+- RGA 为可选加速：`[accel] rga = auto|on|off`。运行时 dlopen
+  `/opt/ldesk/lib/librga.so.2`，用 RGA 做 90/180/270 旋转和大块拷贝；启动时
+  用 128x128 图案自检，方向或格式不匹配会自动回退 CPU。包内带
+  `librga.so.2` 到 `/opt/ldesk/lib`。
 
 ## 构建产物
 

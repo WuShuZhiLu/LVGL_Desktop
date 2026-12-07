@@ -23,7 +23,18 @@
 - app 切换后延迟 30 ms 再重建桌面图标/dock；
 - app 恢复时只归零 root，不重播入场动画。
 
-这些只解决输入/切换的一部分，**没有改变渲染与合成路径**。
+### 已接入的可选 RGA
+
+- `src/display/drm/rga_blitter.cpp` 通过 `dlopen("/opt/ldesk/lib/librga.so.2")`
+  调用 `imrotate_t/imcopy_t`；不产生硬链接依赖。
+- 用于 90/180/270 旋转，以及面积 ≥ 16K 像素的脏区拷贝；小区域仍走 CPU。
+- 启动时用 128x128 图案做旋转/拷贝自检，并自动尝试 90/270 两种方向映射；
+  自检失败、库缺失或单次失败都会回退 CPU。
+- 配置：`[accel] rga = auto|on|off`；日志：
+  `rga: loaded (... self-test passed ...)`、`drm: RGA rotation/copy enabled`。
+- `LDESK_DRM_STATS=1` 的统计行新增 `rga=` 计数，用来确认真的走了 RGA。
+
+这些解决了旋转/大块拷贝的 CPU 成本，但**没有改变 LVGL 渲染和 app-host 合成路径**。
 
 ## 2. 先测量，不猜
 
@@ -89,8 +100,9 @@ perf stat -p $(pidof ldesk) sleep 10
 
 ### P2 DRM / RGA
 
-- 用 RGA 替代 `rotate32_tiled()` 的 90° 旋转和脏区拷贝；RGA 不可用时回退 CPU。
-- 评估 primary plane rotation 属性；能零拷贝旋转就不走 RGA。
+- [x] 用 RGA 替代 `rotate32_tiled()` 的 90/180/270 旋转和大块脏区拷贝；不可用时回退 CPU。
+- [ ] 评估 primary plane rotation 属性；能零拷贝旋转就不走 RGA。
+- [ ] 用 DRM stats 对比 `rga=off/auto` 的 `flush` 与 CPU 占用。
 - 壁纸/静态背景考虑 DRM background plane；状态栏/光标继续用 overlay/cursor plane。
 - 应用 surface 从 memfd 迁到 DMA-BUF 后，RGA/plane 才能真零拷贝。
 
@@ -118,6 +130,9 @@ perf stat -p $(pidof ldesk) sleep 10
 
 ## 5. 下一步
 
-1. 板机跑第 2 节场景，把 `/tmp/ldesk-perf.log` 和 `top/perf` 结果带回来。
-2. 根据 `flush/frame/present` 占比决定先做 P1 还是 P2。
-3. 如果 `flush` 高，先做 RGA 旋转/拷贝；如果 `frame` 高，先做 LVGL invalidation/绘制线程。
+1. 板机跑第 2 节场景，分别用 `rga=auto` 和 `rga=off` 各采一组
+   `/tmp/ldesk-perf.log`，同时记录 `top -H` / `perf stat`。
+2. 看 `rga=` 是否增长、`flush` 是否下降；如果 `flush` 没降，说明瓶颈在 LVGL
+   render，不在旋转/拷贝。
+3. 如果 `flush` 已低但 `frame` 高，进入 P1：局部刷新、绘制线程、编译选项。
+4. 如果 `present` 高，查 page flip/DSI 提交，不要先上 GPU。

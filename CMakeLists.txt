@@ -170,6 +170,33 @@ else()
 endif()
 message(STATUS "display backends: drm=${LDESK_HAS_DRM}, fbdev=${LDESK_HAS_FBDEV}")
 
+# ---- 可选加速: Rockchip RGA (dlopen, 不产生硬链接依赖) ----
+set(LDESK_RGA_ROOT "" CACHE PATH "RGA sysroot containing usr/include/rga/im2d.h")
+set(LDESK_HAS_RGA 0)
+set(RGA_INCLUDE_DIR "")
+if(LDESK_HAS_DRM)
+    if(NOT LDESK_RGA_ROOT AND LDESK_SDK)
+        if(EXISTS "${LDESK_SDK}/ubuntu22.04/binary/usr/include/rga/im2d.h")
+            set(LDESK_RGA_ROOT "${LDESK_SDK}/ubuntu22.04/binary")
+        elseif(EXISTS "${LDESK_SDK}/ubuntu20.04/binary/usr/include/rga/im2d.h")
+            set(LDESK_RGA_ROOT "${LDESK_SDK}/ubuntu20.04/binary")
+        endif()
+    endif()
+    if(LDESK_RGA_ROOT)
+        if(EXISTS "${LDESK_RGA_ROOT}/usr/include/rga/im2d.h")
+            set(RGA_INCLUDE_DIR "${LDESK_RGA_ROOT}/usr/include/rga")
+        elseif(EXISTS "${LDESK_RGA_ROOT}/include/rga/im2d.h")
+            set(RGA_INCLUDE_DIR "${LDESK_RGA_ROOT}/include/rga")
+        endif()
+    endif()
+    if(RGA_INCLUDE_DIR)
+        set(LDESK_HAS_RGA 1)
+        message(STATUS "accel: RGA headers ${RGA_INCLUDE_DIR} (runtime dlopen)")
+    else()
+        message(STATUS "accel: RGA headers not found, CPU path only")
+    endif()
+endif()
+
 # ---- 日志库 ----
 add_library(ldesk_log STATIC src/core/log.cpp src/core/status.cpp src/core/crash.cpp)
 target_include_directories(ldesk_log PUBLIC include app-sdk/include third_party/zlog/src)
@@ -198,7 +225,11 @@ add_library(ldesk_sysinfo STATIC src/core/sysinfo.cpp)
 target_include_directories(ldesk_sysinfo PUBLIC app-sdk/include)
 
 # ---- 显示后端库(Shell 与 app-host 共用) ----
-add_library(ldesk_display STATIC src/display/factory.cpp src/cast/frame_shm.cpp)
+add_library(ldesk_display STATIC
+    src/display/factory.cpp
+    src/cast/frame_shm.cpp
+    src/display/drm/rga_blitter.cpp
+)
 if(LDESK_HAS_DRM)
     target_sources(ldesk_display PRIVATE src/display/drm/drm_backend.cpp)
 endif()
@@ -214,10 +245,14 @@ target_include_directories(ldesk_display PUBLIC
     ${LIBDRM_INCLUDE_DIRS}
     ${CMAKE_CURRENT_BINARY_DIR}
 )
+if(RGA_INCLUDE_DIR)
+    target_include_directories(ldesk_display PRIVATE "${RGA_INCLUDE_DIR}")
+endif()
 target_compile_definitions(ldesk_display PUBLIC
     LDESK_HAS_DRM=${LDESK_HAS_DRM}
     LDESK_HAS_FBDEV=${LDESK_HAS_FBDEV}
     LDESK_HAS_SIM=$<BOOL:${LDESK_BUILD_SIM}>
+    LDESK_HAS_RGA=${LDESK_HAS_RGA}
 )
 target_link_libraries(ldesk_display PUBLIC lvgl::lvgl ldesk_log rt)
 if(LDESK_HAS_DRM)
@@ -353,6 +388,7 @@ target_include_directories(ldesk-cast PRIVATE
     ${LJT_BINARY_DIR}
 )
 target_link_libraries(ldesk-cast PRIVATE jpeg-static ldesk_log Threads::Threads rt)
+add_dependencies(ldesk-cast ldesk_jpeg_turbo)
 
 # ---- 应用宿主进程 ----
 add_executable(ldesk-app-host src/runtime/app_host.cpp)
