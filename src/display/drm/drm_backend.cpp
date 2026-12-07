@@ -228,13 +228,20 @@ bool DrmDisplayBackend::init(const ConfDisplay &conf)
     m_back = 1;
     init_cursor_plane();
     const char *rga_mode = getenv("LDESK_RGA");
-    if (rga_mode != nullptr && strcmp(rga_mode, "off") == 0)
+    const bool rga_required = rga_mode != nullptr &&
+                              strcmp(rga_mode, "on") == 0;
+    if (rga_required)
+    {
+        if (!m_rga.init())
+        {
+            LDESK_LOGE("drm: RGA required by config but initialization failed");
+            return false;
+        }
+        LDESK_LOGI("drm: RGA rotation/copy enabled");
+    }
+    else
     {
         LDESK_LOGI("drm: RGA disabled by config");
-    }
-    else if (m_rga.init())
-    {
-        LDESK_LOGI("drm: RGA rotation/copy enabled");
     }
     const char *stats = getenv("LDESK_DRM_STATS");
     m_stats_enabled = stats != nullptr && strcmp(stats, "1") == 0;

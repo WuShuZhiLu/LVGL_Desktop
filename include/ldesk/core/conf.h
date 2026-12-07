@@ -84,7 +84,7 @@ struct ConfInput
  */
 struct ConfAccel
 {
-    std::string rga = "auto";        ///< Rockchip RGA
+    std::string rga = "off";         ///< Rockchip RGA: on|off
     std::string dma2d = "auto";      ///< STM32 DMA2D / 同类 2D 加速器
     std::string drm_plane = "auto";  ///< DRM overlay/plane 零拷贝合成
     std::string gpu = "auto";        ///< GPU/EGL 合成(预留)

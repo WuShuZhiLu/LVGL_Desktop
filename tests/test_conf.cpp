@@ -41,7 +41,7 @@ static const char *kValid =
     "touch_invert_x = off\n"
     "touch_invert_y = off\n"
     "[accel]\n"
-    "rga = auto\n"
+    "rga = on\n"
     "dma2d = off\n"
     "drm_plane = auto\n"
     "gpu = off\n"
@@ -106,7 +106,7 @@ int main()
     {
         Conf conf;
         std::string bad = kValid;
-        bad.replace(bad.find("rga = auto"), 10, "rga = maybe");
+        bad.replace(bad.find("rga = on"), 8, "rga = maybe");
         CHECK(load_text(bad.c_str(), conf) != 0);
     }
 

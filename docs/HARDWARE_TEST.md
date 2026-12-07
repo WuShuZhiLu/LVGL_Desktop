@@ -124,10 +124,11 @@ device = /sys/class/backlight/<板机实际节点>
   应回到 `/home`，不留下 root 路径的 history。
 - **输入后端**: 日志应出现 `input: libinput loaded (libinput.so.10)` 和
   `input: libinput ready`。失败时看上一条 `dlopen/dlerror` 或 `no usable devices`。
-- **RGA**: 日志应出现 `rga: loaded (... self-test passed ...)` 和
-  `drm: RGA rotation/copy enabled`。如果出现 `rga: self-test failed` 或
-  `rga: not available`，会回退 CPU，画面方向应仍然正确。`LDESK_DRM_STATS=1`
-  的 `rga=` 计数应随大块滚动/旋转增长。
+- **RGA**: `[accel] rga=on` 时日志应出现
+  `rga: loaded (... self-test passed ...)` 和 `drm: RGA rotation/copy enabled`。
+  如果出现 `rga: self-test failed`、`rga: not available` 或
+  `RGA required by config but initialization failed`，`ldesk` 会直接退出，
+  不会回退 CPU。`LDESK_DRM_STATS=1` 的 `rga=` 计数应随大块滚动/旋转增长。
 - **libinput quirks**: 安装后 `/usr/share/libinput` 应有 39 个 `*.quirks`；
   启动日志不应再出现 `failed to find data files`。
 - **触摸抬起**: 松手不应打印 `Invalid event type LIBINPUT_EVENT_TOUCH_UP`，

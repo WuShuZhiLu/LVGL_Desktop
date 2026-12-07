@@ -179,7 +179,7 @@ bool RgaBlitter::init()
         }
         if (!verified)
         {
-            LDESK_LOGW("rga: self-test failed, keeping CPU path");
+            LDESK_LOGW("rga: self-test failed");
             m_impl->ok = false;
             dlclose(handle);
             m_impl->handle = nullptr;
@@ -189,9 +189,9 @@ bool RgaBlitter::init()
                    (int)m_impl->swap_rot);
         return true;
     }
-    LDESK_LOGW("rga: not available, CPU rotation/copy stays active");
+    LDESK_LOGW("rga: not available");
 #else
-    LDESK_LOGI("rga: built without RGA support, CPU path active");
+    LDESK_LOGW("rga: built without RGA support");
 #endif
     return false;
 }
