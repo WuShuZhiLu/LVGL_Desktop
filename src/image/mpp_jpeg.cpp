@@ -1,0 +1,373 @@
+/**
+ * @file    mpp_jpeg.cpp
+ * @brief   Optional Rockchip MPP JPEG decoder
+ */
+#include <ldesk/accel/mpp_jpeg.h>
+#include <ldesk/core/log.h>
+
+#include <dlfcn.h>
+#include <unistd.h>
+
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <new>
+
+#if LDESK_HAS_MPP
+#include <mpp_buffer.h>
+#include <mpp_frame.h>
+#include <mpp_packet.h>
+#include <rk_mpi.h>
+#include <rk_mpi_cmd.h>
+#endif
+
+namespace ldesk
+{
+
+namespace
+{
+
+#if LDESK_HAS_MPP
+
+struct MppApiFns
+{
+    void *handle = nullptr;
+    decltype(&mpp_create) create = nullptr;
+    decltype(&mpp_init) init = nullptr;
+    decltype(&mpp_destroy) destroy = nullptr;
+    decltype(&mpp_packet_init) packet_init = nullptr;
+    decltype(&mpp_packet_deinit) packet_deinit = nullptr;
+    decltype(&mpp_packet_set_pos) packet_set_pos = nullptr;
+    decltype(&mpp_packet_set_length) packet_set_length = nullptr;
+    decltype(&mpp_frame_deinit) frame_deinit = nullptr;
+    decltype(&mpp_frame_get_width) frame_width = nullptr;
+    decltype(&mpp_frame_get_height) frame_height = nullptr;
+    decltype(&mpp_frame_get_hor_stride) frame_hor_stride = nullptr;
+    decltype(&mpp_frame_get_ver_stride) frame_ver_stride = nullptr;
+    decltype(&mpp_frame_get_fmt) frame_fmt = nullptr;
+    decltype(&mpp_frame_get_buffer) frame_buffer = nullptr;
+    decltype(&mpp_frame_get_info_change) frame_info_change = nullptr;
+    decltype(&mpp_frame_get_errinfo) frame_errinfo = nullptr;
+    decltype(&mpp_buffer_get_ptr_with_caller) buffer_ptr = nullptr;
+    decltype(&mpp_buffer_get_fd_with_caller) buffer_fd = nullptr;
+    decltype(&mpp_buffer_get_size_with_caller) buffer_size = nullptr;
+};
+
+std::mutex g_mutex;
+MppApiFns g_api;
+bool g_loaded = false;
+bool g_ok = false;
+
+template <typename T>
+bool load_symbol(void *handle, T &target, const char *name)
+{
+    target = reinterpret_cast<T>(dlsym(handle, name));
+    if (target == nullptr)
+    {
+        LDESK_LOGE("mpp: missing symbol %s", name);
+        return false;
+    }
+    return true;
+}
+
+bool load_api()
+{
+    const std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_loaded) return g_ok;
+    g_loaded = true;
+
+    const char *names[] = {
+        "/opt/ldesk/lib/librockchip_mpp.so.0",
+        "librockchip_mpp.so.0",
+        "librockchip_mpp.so.1",
+        "librockchip_mpp.so",
+    };
+    for (const char *name : names)
+    {
+        void *handle = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+        if (handle == nullptr)
+        {
+            const char *reason = dlerror();
+            LDESK_LOGW("mpp: dlopen %s failed: %s", name,
+                       reason != nullptr ? reason : "unknown");
+            continue;
+        }
+        MppApiFns api;
+        api.handle = handle;
+        bool ok = true;
+        ok &= load_symbol(handle, api.create, "mpp_create");
+        ok &= load_symbol(handle, api.init, "mpp_init");
+        ok &= load_symbol(handle, api.destroy, "mpp_destroy");
+        ok &= load_symbol(handle, api.packet_init, "mpp_packet_init");
+        ok &= load_symbol(handle, api.packet_deinit, "mpp_packet_deinit");
+        ok &= load_symbol(handle, api.packet_set_pos, "mpp_packet_set_pos");
+        ok &= load_symbol(handle, api.packet_set_length, "mpp_packet_set_length");
+        ok &= load_symbol(handle, api.frame_deinit, "mpp_frame_deinit");
+        ok &= load_symbol(handle, api.frame_width, "mpp_frame_get_width");
+        ok &= load_symbol(handle, api.frame_height, "mpp_frame_get_height");
+        ok &= load_symbol(handle, api.frame_hor_stride, "mpp_frame_get_hor_stride");
+        ok &= load_symbol(handle, api.frame_ver_stride, "mpp_frame_get_ver_stride");
+        ok &= load_symbol(handle, api.frame_fmt, "mpp_frame_get_fmt");
+        ok &= load_symbol(handle, api.frame_buffer, "mpp_frame_get_buffer");
+        ok &= load_symbol(handle, api.frame_info_change, "mpp_frame_get_info_change");
+        ok &= load_symbol(handle, api.frame_errinfo, "mpp_frame_get_errinfo");
+        ok &= load_symbol(handle, api.buffer_ptr, "mpp_buffer_get_ptr_with_caller");
+        ok &= load_symbol(handle, api.buffer_fd, "mpp_buffer_get_fd_with_caller");
+        ok &= load_symbol(handle, api.buffer_size, "mpp_buffer_get_size_with_caller");
+        if (!ok)
+        {
+            dlclose(handle);
+            continue;
+        }
+        g_api = api;
+        g_ok = true;
+        LDESK_LOGI("mpp: loaded (%s)", name);
+        return true;
+    }
+    LDESK_LOGE("mpp: library not available");
+    return false;
+}
+
+void destroy_context(MppCtx &ctx)
+{
+    if (ctx != nullptr && g_api.destroy != nullptr)
+    {
+        g_api.destroy(ctx);
+        ctx = nullptr;
+    }
+}
+
+bool create_context(MppCtx &ctx, MppApi *&mpi)
+{
+    ctx = nullptr;
+    mpi = nullptr;
+    if (g_api.create(&ctx, &mpi) != MPP_OK || ctx == nullptr || mpi == nullptr)
+    {
+        LDESK_LOGE("mpp: mpp_create failed");
+        destroy_context(ctx);
+        return false;
+    }
+    if (g_api.init(ctx, MPP_CTX_DEC, MPP_VIDEO_CodingMJPEG) != MPP_OK)
+    {
+        LDESK_LOGE("mpp: mpp_init(JPEG) failed");
+        destroy_context(ctx);
+        return false;
+    }
+    return true;
+}
+
+inline uint8_t clamp_u8(int value)
+{
+    if (value < 0) return 0;
+    if (value > 255) return 255;
+    return (uint8_t)value;
+}
+
+bool convert_yuv(const uint8_t *base, int width, int height, int hor_stride,
+                 int ver_stride, MppFrameFormat format,
+                 std::vector<uint8_t> &bgra)
+{
+    try
+    {
+        bgra.assign((size_t)width * height * 4U, 0xFF);
+    }
+    catch (const std::bad_alloc &)
+    {
+        return false;
+    }
+
+    const size_t y_size = (size_t)hor_stride * ver_stride;
+    const uint8_t *uv = base + y_size;
+    const bool nv12 = format == MPP_FMT_YUV420SP;
+    const bool nv21 = format == MPP_FMT_YUV420SP_VU;
+    const bool i420 = format == MPP_FMT_YUV420P;
+    if (!nv12 && !nv21 && !i420)
+    {
+        LDESK_LOGE("mpp: unsupported frame format 0x%x", (unsigned)format);
+        return false;
+    }
+
+    const int chroma_stride = i420 ? hor_stride / 2 : hor_stride;
+    const uint8_t *u_plane = i420 ? uv : nullptr;
+    const uint8_t *v_plane = i420 ? uv + (size_t)chroma_stride * (ver_stride / 2)
+                                  : nullptr;
+
+    for (int y = 0; y < height; y++)
+    {
+        const uint8_t *y_row = base + (size_t)y * hor_stride;
+        const int cy = y / 2;
+        for (int x = 0; x < width; x++)
+        {
+            int u = 128;
+            int v = 128;
+            if (nv12)
+            {
+                const uint8_t *p = uv + (size_t)cy * chroma_stride + (x / 2) * 2;
+                u = p[0];
+                v = p[1];
+            }
+            else if (nv21)
+            {
+                const uint8_t *p = uv + (size_t)cy * chroma_stride + (x / 2) * 2;
+                v = p[0];
+                u = p[1];
+            }
+            else
+            {
+                u = u_plane[(size_t)cy * chroma_stride + x / 2];
+                v = v_plane[(size_t)cy * chroma_stride + x / 2];
+            }
+
+            const int yy = y_row[x];
+            const int d = u - 128;
+            const int e = v - 128;
+            uint8_t *dst = bgra.data() + ((size_t)y * width + x) * 4U;
+            /* JPEG/MJPEG is full-range BT.601. */
+            dst[0] = clamp_u8(yy + ((454 * d) >> 8));
+            dst[1] = clamp_u8(yy - ((88 * d + 183 * e) >> 8));
+            dst[2] = clamp_u8(yy + ((359 * e) >> 8));
+            dst[3] = 0xFF;
+        }
+    }
+    return true;
+}
+
+#endif /* LDESK_HAS_MPP */
+
+} /* namespace */
+
+bool mpp_enabled()
+{
+    const char *value = getenv("LDESK_MPP");
+    return value != nullptr && strcmp(value, "on") == 0;
+}
+
+bool mpp_probe()
+{
+#if LDESK_HAS_MPP
+    if (!load_api()) return false;
+    MppCtx ctx = nullptr;
+    MppApi *mpi = nullptr;
+    if (!create_context(ctx, mpi)) return false;
+    destroy_context(ctx);
+    LDESK_LOGI("mpp: JPEG decoder probe passed");
+    return true;
+#else
+    LDESK_LOGE("mpp: built without MPP support");
+    return false;
+#endif
+}
+
+bool mpp_decode_jpeg(const uint8_t *data, size_t size, int &width, int &height,
+                     std::vector<uint8_t> &bgra)
+{
+#if LDESK_HAS_MPP
+    if (data == nullptr || size == 0) return false;
+    if (!load_api()) return false;
+
+    MppCtx ctx = nullptr;
+    MppApi *mpi = nullptr;
+    if (!create_context(ctx, mpi)) return false;
+
+    MppPacket packet = nullptr;
+    if (g_api.packet_init(&packet, const_cast<uint8_t *>(data), size) != MPP_OK ||
+        packet == nullptr)
+    {
+        LDESK_LOGE("mpp: packet init failed");
+        destroy_context(ctx);
+        return false;
+    }
+    g_api.packet_set_pos(packet, const_cast<uint8_t *>(data));
+    g_api.packet_set_length(packet, size);
+
+    MPP_RET put = mpi->decode_put_packet(ctx, packet);
+    g_api.packet_deinit(&packet);
+    if (put != MPP_OK)
+    {
+        LDESK_LOGE("mpp: decode_put_packet failed (%d)", (int)put);
+        destroy_context(ctx);
+        return false;
+    }
+
+    bool decoded = false;
+    for (int attempt = 0; attempt < 500; attempt++)
+    {
+        MppFrame frame = nullptr;
+        const MPP_RET ret = mpi->decode_get_frame(ctx, &frame);
+        if (ret == MPP_ERR_TIMEOUT || ret == MPP_NOK)
+        {
+            usleep(2000);
+            continue;
+        }
+        if (ret != MPP_OK || frame == nullptr)
+        {
+            break;
+        }
+        if (g_api.frame_info_change(frame))
+        {
+            g_api.frame_deinit(&frame);
+            mpi->control(ctx, MPP_DEC_SET_INFO_CHANGE_READY, nullptr);
+            continue;
+        }
+        if (g_api.frame_errinfo(frame))
+        {
+            LDESK_LOGE("mpp: frame decode error");
+            g_api.frame_deinit(&frame);
+            break;
+        }
+
+        const int w = (int)g_api.frame_width(frame);
+        const int h = (int)g_api.frame_height(frame);
+        const int hor_stride = (int)g_api.frame_hor_stride(frame);
+        const int ver_stride = (int)g_api.frame_ver_stride(frame);
+        const MppFrameFormat raw_fmt = g_api.frame_fmt(frame);
+        if (!MPP_FRAME_FMT_IS_YUV(raw_fmt) || MPP_FRAME_FMT_IS_FBC(raw_fmt) ||
+            MPP_FRAME_FMT_IS_TILE(raw_fmt))
+        {
+            LDESK_LOGE("mpp: unsupported frame format 0x%x", (unsigned)raw_fmt);
+            g_api.frame_deinit(&frame);
+            break;
+        }
+        const MppFrameFormat fmt =
+            (MppFrameFormat)(raw_fmt & MPP_FRAME_FMT_MASK);
+        MppBuffer buffer = g_api.frame_buffer(frame);
+        if (w <= 0 || h <= 0 || hor_stride <= 0 || ver_stride <= 0 ||
+            buffer == nullptr)
+        {
+            LDESK_LOGE("mpp: invalid frame %dx%d stride=%dx%d", w, h, hor_stride,
+                       ver_stride);
+            g_api.frame_deinit(&frame);
+            break;
+        }
+        const uint8_t *base = static_cast<const uint8_t *>(
+            g_api.buffer_ptr(buffer, "ldesk"));
+        if (base == nullptr)
+        {
+            LDESK_LOGE("mpp: frame buffer has no CPU mapping");
+            g_api.frame_deinit(&frame);
+            break;
+        }
+        decoded = convert_yuv(base, w, h, hor_stride, ver_stride, fmt, bgra);
+        if (decoded)
+        {
+            width = w;
+            height = h;
+        }
+        g_api.frame_deinit(&frame);
+        break;
+    }
+
+    destroy_context(ctx);
+    if (!decoded) LDESK_LOGE("mpp: JPEG decode produced no frame");
+    return decoded;
+#else
+    (void)data;
+    (void)size;
+    (void)width;
+    (void)height;
+    (void)bgra;
+    return false;
+#endif
+}
+
+} /* namespace ldesk */

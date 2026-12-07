@@ -197,6 +197,31 @@ if(LDESK_HAS_DRM)
     endif()
 endif()
 
+# ---- 可选加速: Rockchip MPP (编译期头文件,运行时 dlopen 系统库) ----
+set(LDESK_MPP_ROOT "" CACHE PATH "MPP sysroot containing usr/include/rockchip/rk_mpi.h")
+set(LDESK_HAS_MPP 0)
+set(MPP_INCLUDE_DIR "")
+if(NOT LDESK_MPP_ROOT AND LDESK_SDK)
+    if(EXISTS "${LDESK_SDK}/ubuntu22.04/binary/usr/include/rockchip/rk_mpi.h")
+        set(LDESK_MPP_ROOT "${LDESK_SDK}/ubuntu22.04/binary")
+    elseif(EXISTS "${LDESK_SDK}/ubuntu20.04/binary/usr/include/rockchip/rk_mpi.h")
+        set(LDESK_MPP_ROOT "${LDESK_SDK}/ubuntu20.04/binary")
+    endif()
+endif()
+if(LDESK_MPP_ROOT)
+    if(EXISTS "${LDESK_MPP_ROOT}/usr/include/rockchip/rk_mpi.h")
+        set(MPP_INCLUDE_DIR "${LDESK_MPP_ROOT}/usr/include/rockchip")
+    elseif(EXISTS "${LDESK_MPP_ROOT}/include/rockchip/rk_mpi.h")
+        set(MPP_INCLUDE_DIR "${LDESK_MPP_ROOT}/include/rockchip")
+    endif()
+endif()
+if(MPP_INCLUDE_DIR)
+    set(LDESK_HAS_MPP 1)
+    message(STATUS "accel: MPP headers ${MPP_INCLUDE_DIR} (runtime dlopen)")
+else()
+    message(STATUS "accel: MPP headers not found, CPU image decode only")
+endif()
+
 # ---- 日志库 ----
 add_library(ldesk_log STATIC src/core/log.cpp src/core/status.cpp src/core/crash.cpp)
 target_include_directories(ldesk_log PUBLIC include app-sdk/include third_party/zlog/src)
@@ -356,7 +381,10 @@ add_library(jpeg-static STATIC IMPORTED GLOBAL)
 set_target_properties(jpeg-static PROPERTIES
     IMPORTED_LOCATION "${LJT_BINARY_DIR}/libjpeg.a"
     INTERFACE_INCLUDE_DIRECTORIES "${LJT_SOURCE_DIR};${LJT_BINARY_DIR}")
-add_library(ldesk_image STATIC src/image/image_loader.cpp)
+add_library(ldesk_image STATIC
+    src/image/image_loader.cpp
+    src/image/mpp_jpeg.cpp
+)
 add_dependencies(ldesk_image ldesk_jpeg_turbo)
 target_include_directories(ldesk_image PUBLIC
     include
@@ -366,6 +394,10 @@ target_include_directories(ldesk_image PUBLIC
     third_party/libjpeg-turbo
     ${LJT_BINARY_DIR}
 )
+if(MPP_INCLUDE_DIR)
+    target_include_directories(ldesk_image PRIVATE "${MPP_INCLUDE_DIR}")
+endif()
+target_compile_definitions(ldesk_image PRIVATE LDESK_HAS_MPP=${LDESK_HAS_MPP})
 target_include_directories(ldesk_image SYSTEM PUBLIC
     third_party/lvgl
     conf

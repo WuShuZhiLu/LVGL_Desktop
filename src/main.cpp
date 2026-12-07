@@ -13,6 +13,7 @@
 #include <ldesk/core/log.h>
 #include <ldesk/display/display_backend.h>
 #include <ldesk/accel/rga_blitter.h>
+#include <ldesk/accel/mpp_jpeg.h>
 #include <ldesk/input/input_router.h>
 #include <ldesk/shell/shell.h>
 #include <ldesk/settings.h>
@@ -104,9 +105,17 @@ int main(int argc, char *argv[])
             log_deinit();
             return ok ? 0 : 1;
         }
+        if (strcmp(arg, "--check-mpp") == 0)
+        {
+            const bool ok = ldesk::mpp_probe();
+            if (ok) LDESK_LOGI("mpp: check passed");
+            else LDESK_LOGE("mpp: check failed");
+            log_deinit();
+            return ok ? 0 : 1;
+        }
         if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0)
         {
-            printf("usage: ldesk [config.ini] [--version] [--check-rga]\n");
+            printf("usage: ldesk [config.ini] [--version] [--check-rga] [--check-mpp]\n");
             return 0;
         }
         if (arg[0] == '-')
@@ -167,6 +176,13 @@ int main(int argc, char *argv[])
     }
     setenv("LDESK_RGA", conf.accel.rga.c_str(), 1);
     setenv("LDESK_DMA_BUF", conf.accel.dma_buf.c_str(), 1);
+    setenv("LDESK_MPP", conf.accel.mpp.c_str(), 1);
+    if (conf.accel.mpp == "on" && !ldesk::mpp_probe())
+    {
+        LDESK_LOGE("accel: mpp=on but MPP JPEG decoder initialization failed");
+        log_deinit();
+        return 1;
+    }
 
     ldesk_settings_init(nullptr);
     {

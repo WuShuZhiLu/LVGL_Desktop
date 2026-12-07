@@ -281,6 +281,7 @@ void apply(ParseCtx &ctx, const std::string &section,
     {
         if (key == "rga")       { set_enum(ctx, section, key, value, conf.accel.rga, {"on", "off"}); }
         else if (key == "dma_buf")  { set_enum(ctx, section, key, value, conf.accel.dma_buf, {"on", "off"}); }
+        else if (key == "mpp")      { set_enum(ctx, section, key, value, conf.accel.mpp, {"on", "off"}); }
         else if (key == "dma2d")    { set_enum(ctx, section, key, value, conf.accel.dma2d, {"on", "off"}); }
         else if (key == "drm_plane") { set_enum(ctx, section, key, value, conf.accel.drm_plane, {"on", "off"}); }
         else if (key == "gpu")      { set_enum(ctx, section, key, value, conf.accel.gpu, {"on", "off"}); }

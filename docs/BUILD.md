@@ -118,6 +118,11 @@ usr/lib/aarch64-linux-gnu/libdrm.a   (或 libdrm.so)
 - `dma_buf`：`on` 时使用 `/dev/dma_heap/system` 分配扫描缓冲，并通过
   `drmPrimeFDToHandle` 直接挂到 DRM；分配失败会启动报错退出。需要 DRM 后端。
   当前 RGA 的源仍是 LVGL 的 CPU 绘制缓冲，扫描目标已经是 DMA-BUF。
+- `mpp`：编译期使用 SDK 的 `rockchip/rk_mpi.h` 等头文件，运行时 dlopen
+  板机系统 `librockchip_mpp.so.0`，用于 JPEG 硬解。`on` 时启动会创建/销毁
+  一个 JPEG 解码器做探测，失败直接报错退出。当前只接了 baseline JPEG；
+  progressive JPEG 仍走 libjpeg-turbo（硬件不支持），日志会说明。视频解码
+  后续再扩展。
 - `dma2d` / `drm_plane` / `gpu` 后端尚未实现；写成 `on` 会直接报错退出，
   CPU-only 板子保持 `off` 即可。
 

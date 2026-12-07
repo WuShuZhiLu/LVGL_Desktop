@@ -123,6 +123,17 @@ perf stat -p $(pidof ldesk) sleep 10
   Shell 做 damage 合成和 page flip。
 - 这是切换速度和多窗口的根本解，但改动大，必须排在 P2 之后。
 
+### MPP JPEG（已接入）
+
+- `src/image/mpp_jpeg.cpp`：编译期用 SDK MPP 头文件，运行时 dlopen
+  `librockchip_mpp.so.0`。
+- `mpp=on` 时 `ldesk_image_decode()` 的 JPEG 路径走 MPP，输出 BGRA；
+  PNG 仍走 CPU。
+- 启动 `mpp_probe()` 创建/销毁 JPEG 解码器；失败直接 ERROR 退出。
+- 当前 MPP 帧输出支持 NV12/NV21/I420 → BGRA。baseline JPEG 走 MPP；
+  progressive JPEG 仍走 libjpeg-turbo（硬件不支持），会记录 WARN。
+  视频（H.264/H.265）和 RGA 的 YUV→RGB 零拷贝后续再做。
+
 ### P4 GPU / MPP
 
 - GPU/EGL 只在 P1–P3 后仍有明确瓶颈时引入，不作为核心依赖。

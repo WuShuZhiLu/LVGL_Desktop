@@ -43,6 +43,7 @@ static const char *kValid =
     "[accel]\n"
     "rga = on\n"
     "dma_buf = on\n"
+    "mpp = on\n"
     "dma2d = off\n"
     "drm_plane = off\n"
     "gpu = off\n"
@@ -80,6 +81,7 @@ int main()
         CHECK(conf.apps.restart == "restart");
         CHECK(conf.accel.rga == "on");
         CHECK(conf.accel.dma_buf == "on");
+        CHECK(conf.accel.mpp == "on");
     }
 
     /* 非法 backend 必须失败 */

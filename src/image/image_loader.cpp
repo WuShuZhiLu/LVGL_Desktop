@@ -4,6 +4,7 @@
  * @note    使用 zlib/libpng 与 libjpeg-turbo;不依赖 LVGL image decoder。
  */
 #include <ldesk/image.h>
+#include <ldesk/accel/mpp_jpeg.h>
 #include <ldesk/core/log.h>
 #include <ldesk/status.h>
 
@@ -248,6 +249,20 @@ ldesk_status_t decode_jpeg(const char *path, const std::vector<uint8_t> &file,
     }
 }
 
+bool is_progressive_jpeg(const std::vector<uint8_t> &data)
+{
+    /* Scan markers up to SOS; SOF2 is progressive DCT. MPP's JPEG decoder
+       handles baseline only, so keep the existing libjpeg-turbo path for it. */
+    for (size_t i = 0; i + 1 < data.size(); i++)
+    {
+        if (data[i] != 0xFF) continue;
+        const uint8_t marker = data[i + 1];
+        if (marker == 0xDA) break;       /* start of scan */
+        if (marker == 0xC2) return true; /* SOF2 progressive */
+    }
+    return false;
+}
+
 bool ends_with(const char *path, const char *suffix)
 {
     const size_t plen = strlen(path);
@@ -408,6 +423,25 @@ extern "C" ldesk_status_t ldesk_image_decode(const char *path,
     }
     if (ends_with(path, ".jpg") || ends_with(path, ".jpeg"))
     {
+        if (ldesk::mpp_enabled())
+        {
+            if (is_progressive_jpeg(file))
+            {
+                LDESK_LOGW("mpp: progressive JPEG is not supported, using CPU: %s",
+                           path);
+                return decode_jpeg(path, file, out);
+            }
+            int width = 0;
+            int height = 0;
+            std::vector<uint8_t> bgra;
+            if (!ldesk::mpp_decode_jpeg(file.data(), file.size(), width, height,
+                                        bgra))
+            {
+                LDESK_LOGE("mpp: jpeg decode failed: %s", path);
+                return LDESK_ERR_DECODE;
+            }
+            return publish(width, height, std::move(bgra), out);
+        }
         return decode_jpeg(path, file, out);
     }
     return LDESK_ERR_UNSUPPORTED;

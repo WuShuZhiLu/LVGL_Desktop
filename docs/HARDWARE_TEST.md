@@ -129,6 +129,10 @@ device = /sys/class/backlight/<板机实际节点>
 - **DMA-BUF**: `dma_buf=on` 时日志应出现 `drm: buffers=dma-buf`；如果
   `/dev/dma_heap/system` 缺失或 prime 失败，会以 ERROR 退出，不回退 dumb buffer。
   可用 `LDESK_DRM_STATS=1` 对比 `dma_buf=on/off` 的 `flush` 和 CPU。
+- **MPP 单测**: 先单独跑
+  `ldesk --check-mpp`；通过返回 0，失败返回 1 并打印 `mpp:` 的 ERROR 原因。
+- **MPP**: `mpp=on` 时启动应出现 `mpp: loaded (...)` 和
+  `mpp: JPEG decoder probe passed`；缺库/无 `/dev/mpp_service` 会直接退出。
 - **RGA 单测**: 先单独跑
   `ldesk --check-rga`；通过返回 0，失败返回 1 并打印 `rga:` 的 ERROR 原因。
 - **RGA**: `[accel] rga=on` 时日志应出现
