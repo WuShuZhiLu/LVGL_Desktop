@@ -1,0 +1,123 @@
+# 性能优化与硬件加速
+
+分支：`feature/perf-hwaccel`，从 `origin/develop` 拉出。
+第一个提交：`7e4946d perf: cut input latency and app transition cost`。
+
+## 1. 当前基线
+
+- LVGL 9.2.2 软件渲染，`LV_COLOR_DEPTH=32`，`LV_DRAW_SW_DRAW_UNIT_CNT=3`。
+- DRM 双 dumb buffer + `drmModePageFlip`；失败回退 `SetCrtc`。
+- 旋转在 CPU 上做：`src/display/drm/drm_backend.cpp` 的 `rotate32_tiled()`。
+- 每帧把 LVGL 脏区写入 back buffer；第一块脏区前把上一帧脏区从 front 同步到 back。
+- 硬件光标走 DRM cursor plane；overlay plane 默认关闭（RK3588S 这块屏上不可靠）。
+- 应用是独立 app-host，前台应用直接拿 DRM master；没有独立合成器。
+- 已有统计：`LDESK_DRM_STATS=1` 每 120 帧输出
+  `fps / frame / flush / present / flip`。
+
+已从 `feature/media-apps` 挑出的优化：
+
+- libinput 设备跨应用切换保持打开，恢复时丢弃积压事件；
+- 指针读取 4 ms，跟手手势 timer 8 ms，重复位移不再重复 invalidation；
+- `lv_timer_handler()` 返回 0 时不再额外睡 5 ms；
+- 去掉 app 入场动画的全屏 `transform_scale`（会强制离屏层，约 5 倍一帧成本）；
+- app 切换后延迟 30 ms 再重建桌面图标/dock；
+- app 恢复时只归零 root，不重播入场动画。
+
+这些只解决输入/切换的一部分，**没有改变渲染与合成路径**。
+
+## 2. 先测量，不猜
+
+板机跑以下场景，每个场景至少 5 秒：
+
+1. 桌面静止；
+2. 文件管理列表滚动；
+3. 文件管理左右跟手滑动；
+4. 设置页上下滚动；
+5. 终端连续输出；
+6. 冷启动文件管理；
+7. 文件管理 ↔ 设置切换。
+
+命令：
+
+```sh
+sudo LDESK_DRM_STATS=1 /usr/local/bin/ldesk 2>&1 | tee /tmp/ldesk-perf.log
+```
+
+同时采集：
+
+```sh
+top -H -p $(pidof ldesk)
+# 或
+perf stat -p $(pidof ldesk) sleep 10
+```
+
+需要记录：
+
+| 指标 | 说明 |
+|---|---|
+| `fps` | 实际提交帧率 |
+| `frame` | 相邻 present 间隔 |
+| `flush` | LVGL flush 写入 + CPU 旋转/拷贝 |
+| `present` | page flip / SetCrtc 提交时间 |
+| CPU | 总占用、各线程占用、频率/温度 |
+| 场景 | 哪个页面、是否动画、是否触摸 |
+
+判断：
+
+- `flush` 占比高 → 先做 RGA/DRM plane 的旋转与拷贝；
+- `frame` 高但 `flush/present` 低 → LVGL 渲染或布局是瓶颈；
+- `present` 高 → page flip/DSI 提交节流，查驱动与刷新率；
+- 输入到画面延迟高 → 输入线程/事件队列/绘制线程调度；
+- 切换慢 → app-host 启动、DRM/input 重开、桌面重建。
+
+## 3. 加速阶梯
+
+### P0 观测
+
+- 增加 UI 侧统计：`lv_timer_handler()` 总耗时、渲染耗时、输入 poll 耗时。
+- 保留 `LDESK_DRM_STATS` 作为板机基线。
+- 不改变行为，先拿到一张可复现的 trace。
+
+### P1 CPU / LVGL
+
+- 继续清理全屏 transform/opacity 图层；优先用位移和局部 invalidation。
+- 检查滚动时是否整行/整页重绘，减少 `LV_OBJ_FLAG_SCROLL_ELASTIC` 等无效刷新。
+- 壁纸、图标、缩略图缓存；避免每帧解码/缩放。
+- 评估 `LV_DRAW_SW_DRAW_UNIT_CNT`（3 → 4/6）和线程亲和性。
+- aarch64 编译加 `-mcpu=cortex-a76.cortex-a55` / `-mtune`，评估 LTO。
+- 这些不依赖板机专用库，先做。
+
+### P2 DRM / RGA
+
+- 用 RGA 替代 `rotate32_tiled()` 的 90° 旋转和脏区拷贝；RGA 不可用时回退 CPU。
+- 评估 primary plane rotation 属性；能零拷贝旋转就不走 RGA。
+- 壁纸/静态背景考虑 DRM background plane；状态栏/光标继续用 overlay/cursor plane。
+- 应用 surface 从 memfd 迁到 DMA-BUF 后，RGA/plane 才能真零拷贝。
+
+### P3 合成器
+
+- 目前 app-host 直接拿 DRM master，切换要重新 handoff。
+- 中期把 DRM master 留在 Shell/supervisor，应用只提交 DMA-BUF surface + damage；
+  Shell 做 damage 合成和 page flip。
+- 这是切换速度和多窗口的根本解，但改动大，必须排在 P2 之后。
+
+### P4 GPU / MPP
+
+- GPU/EGL 只在 P1–P3 后仍有明确瓶颈时引入，不作为核心依赖。
+- 媒体应用用 MPP 硬解，RGA 做 cover 缩放/裁切，再交给 surface。
+- 先保证 CPU 路径语义一致、可回退。
+
+## 4. 验收
+
+- 桌面/列表滚动：目标 60fps；最低不低于 30fps。
+- 跟手滑动：单帧 `flush` 明显低于 16ms，手指到画面无明显延迟。
+- 应用切换：不重建 DRM/input，桌面不闪；目标 < 150ms 可见。
+- 冷启动：文件管理 < 800ms（设计目标，待实测）。
+- 加速开关：`rga=off/auto`、`drm_plane=off/auto` 结果一致；失败自动回退。
+- 每个优化提交都必须带一组前后 `LDESK_DRM_STATS` 数据。
+
+## 5. 下一步
+
+1. 板机跑第 2 节场景，把 `/tmp/ldesk-perf.log` 和 `top/perf` 结果带回来。
+2. 根据 `flush/frame/present` 占比决定先做 P1 还是 P2。
+3. 如果 `flush` 高，先做 RGA 旋转/拷贝；如果 `frame` 高，先做 LVGL invalidation/绘制线程。
