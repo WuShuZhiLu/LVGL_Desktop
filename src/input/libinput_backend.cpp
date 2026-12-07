@@ -381,8 +381,12 @@ int LibinputInputBackend::poll(InputEvent *events, int max, int timeout_ms)
        input path. Devices are enumerated at startup. */
     m_api->dispatch(m_context);
     int count = 0;
-    while (libinput_event *event = m_api->get_event(m_context))
+    /* Stop before taking an event we cannot store: the remainder stays in
+       libinput's queue for the next poll instead of being destroyed. */
+    while (count < max)
     {
+        libinput_event *event = m_api->get_event(m_context);
+        if (event == nullptr) break;
         handle_event(event, events, max, count);
         m_api->event_destroy(event);
     }
@@ -576,6 +580,37 @@ void LibinputInputBackend::handle_event(void *raw, InputEvent *events, int max,
         default:
             break;
     }
+}
+
+void LibinputInputBackend::discard_pending()
+{
+    if (m_api == nullptr || m_context == nullptr) return;
+
+    /* Devices stay open across app switches. Drop everything that happened
+       while this process was not the input owner, but keep device-capability
+       bookkeeping current. */
+    if (m_inotify_fd >= 0)
+    {
+        char buf[4096];
+        bool changed = false;
+        while (::read(m_inotify_fd, buf, sizeof(buf)) > 0) changed = true;
+        if (changed) m_scan_pending = true;
+    }
+    if (m_scan_pending)
+    {
+        m_scan_pending = false;
+        scan_auto_devices();
+    }
+
+    m_api->dispatch(m_context);
+    InputEvent discard[1];
+    int count = 0;
+    while (libinput_event *event = m_api->get_event(m_context))
+    {
+        handle_event(event, discard, 0, count);
+        m_api->event_destroy(event);
+    }
+    for (bool &valid : m_touch_valid) valid = false;
 }
 
 void LibinputInputBackend::deinit()

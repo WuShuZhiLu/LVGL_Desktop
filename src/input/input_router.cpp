@@ -39,6 +39,14 @@ bool InputRouter::init(const ConfInput &conf, int screen_w, int screen_h,
         lv_indev_set_read_cb(m_pointer, pointer_read_cb);
         lv_indev_set_user_data(m_pointer, this);
 
+        /* LVGL's default read timer is LV_DEF_REFR_PERIOD (16 ms). Touch
+           panels and mice report much faster; sampling the pointer every
+           4 ms cuts tap/swipe latency and keeps the 60 Hz render cadence. */
+        if (lv_timer_t *read_timer = lv_indev_get_read_timer(m_pointer))
+        {
+            lv_timer_set_period(read_timer, 4);
+        }
+
         /* 箭头光标:# 描边 o 填充 . 透明,挂在顶层图层,有鼠标设备才显示 */
         static const char *kShape[] = {
             "#..........", "##.........", "#o#........", "#oo#.......", "#ooo#......",
@@ -94,7 +102,25 @@ bool InputRouter::init(const ConfInput &conf, int screen_w, int screen_h,
 bool InputRouter::resume(const ConfInput &conf, int screen_w, int screen_h,
                           int rotation)
 {
-    if (m_backend != nullptr) return true;
+    /* Devices stay open across app switches: re-enumerating every
+       /dev/input/event* node on each handoff costs tens of milliseconds and
+       loses taps that happen while libinput is being rebuilt. */
+    if (m_backend != nullptr)
+    {
+        m_backend->discard_pending();
+        {
+            const std::lock_guard<std::mutex> lock(m_capture_mutex);
+            m_capture.clear();
+        }
+        m_pointer_queue.clear();
+        m_key_queue.clear();
+        m_pointer_state = LV_INDEV_STATE_RELEASED;
+        m_key_state = LV_INDEV_STATE_RELEASED;
+        m_last_key = 0;
+        start_cursor();
+        start_capture();
+        return true;
+    }
 
     auto libinput = std::make_unique<LibinputInputBackend>();
     /* 显示后端给出的是物理分辨率,鼠标在逻辑屏幕上移动 */
@@ -170,7 +196,7 @@ void InputRouter::cursor_loop()
         bool hide = false;
         {
             std::unique_lock<std::mutex> lock(m_cursor_mutex);
-            m_cursor_wake.wait_for(lock, std::chrono::milliseconds(8),
+            m_cursor_wake.wait_for(lock, std::chrono::milliseconds(4),
                                    [this]() {
                                        return !m_cursor_run.load() ||
                                               m_pending_cursor_move ||
@@ -244,12 +270,15 @@ void InputRouter::capture_loop()
                    strerror(errno));
     }
 
-    InputEvent events[64];
+    InputEvent events[256];
     while (m_capture_run.load())
     {
         IInputBackend *backend = m_backend.get();
         if (backend == nullptr) break;
-        const int count = backend->poll(events, 64, 4);
+        /* A high-rate mouse can produce a long burst after a scheduling
+           stall.  Keep enough room that a touch down/up behind that burst is
+           never dropped. */
+        const int count = backend->poll(events, 256, 2);
         if (count <= 0) continue;
 
         /* Hand the latest motion to the cursor thread; libinput dispatch must
@@ -301,7 +330,8 @@ void InputRouter::suspend()
         m_pending_cursor_move = false;
         m_pending_cursor_hide = false;
     }
-    m_backend.reset();
+    /* Keep the libinput context and device fds open while another process
+       owns input. resume() drops the events that accumulated in between. */
     {
         const std::lock_guard<std::mutex> lock(m_capture_mutex);
         m_capture.clear();
@@ -356,9 +386,22 @@ void InputRouter::poll(int timeout_ms)
     {
         /* UI 线程空闲时休眠到超时或有新事件到达 */
         std::unique_lock<std::mutex> lock(m_capture_mutex);
-        if (m_capture.empty() && timeout_ms > 0 && m_backend != nullptr)
+        if (m_capture.empty() && timeout_ms > 0)
         {
-            m_capture_wake.wait_for(lock, std::chrono::milliseconds(timeout_ms));
+            if (m_backend != nullptr)
+            {
+                m_capture_wake.wait_for(lock,
+                                        std::chrono::milliseconds(timeout_ms));
+            }
+            else
+            {
+                /* No input backend: nobody will notify us. Sleep instead of
+                   busy-spinning the main loop at 100% CPU. */
+                lock.unlock();
+                std::this_thread::sleep_for(
+                    std::chrono::milliseconds(timeout_ms));
+                lock.lock();
+            }
         }
         events.swap(m_capture);
     }
@@ -519,6 +562,7 @@ void InputRouter::keypad_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 void InputRouter::deinit()
 {
     suspend();
+    m_backend.reset();
 
     if (m_pointer != nullptr)
     {

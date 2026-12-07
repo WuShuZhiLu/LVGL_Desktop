@@ -79,7 +79,11 @@ public:
         }
         if (m_indev == nullptr) return false;
 
-        m_timer = lv_timer_create(timer_cb, 16, this);
+        /* LVGL 9.2.2 does not deliver LV_EVENT_PRESSING to indev callbacks;
+           poll the processed pointer position instead. 8 ms gives the
+           follow-finger update two chances per 60 Hz frame without adding
+           render work (invalidation is coalesced). */
+        m_timer = lv_timer_create(timer_cb, 8, this);
         return true;
     }
 
@@ -141,6 +145,9 @@ private:
     bool m_from_bottom = false;
     bool m_vertical = false;
     bool m_scroll_limit = false;
+    bool m_has_applied = false;
+    int m_last_dx = 0;
+    int m_last_dy = 0;
     lv_point_t m_start = {};
     uint32_t m_start_ms = 0;
     int m_dx = 0;
@@ -230,6 +237,9 @@ private:
         m_dx = 0;
         m_dy = 0;
         m_action = Action::None;
+        m_has_applied = false;
+        m_last_dx = 0;
+        m_last_dy = 0;
     }
 
     static lv_obj_t *line_points(lv_obj_t *parent,
@@ -350,13 +360,20 @@ private:
         if (m_vertical)
         {
             const int dy = std::clamp(m_dy, -m_cfg.height, 0);
+            if (m_has_applied && dy == m_last_dy) return;
+            m_last_dy = dy;
+            m_last_dx = 0;
             lv_obj_set_style_translate_y(m_cfg.root, dy, 0);
         }
         else
         {
             const int dx = std::clamp(m_dx, -m_cfg.width, m_cfg.width);
+            if (m_has_applied && dx == m_last_dx) return;
+            m_last_dx = dx;
+            m_last_dy = 0;
             lv_obj_set_style_translate_x(m_cfg.root, dx, 0);
         }
+        m_has_applied = true;
 
         if (m_debug != nullptr)
         {
@@ -435,7 +452,11 @@ private:
         auto *self = static_cast<SwipeGesture *>(lv_anim_get_user_data(anim));
         if (self == nullptr) return;
         const Action action = self->m_action;
-        self->reset_root();
+        /* Back rebuilds the page, so the root must be at 0 before the app
+           rebuilds. Home leaves the app: keep it off-screen and let app-host
+           reset the root when the process is resumed; snapping it back to the
+           centre before yielding flashes the page over the desktop. */
+        if (action != Action::Home) self->reset_root();
         self->delete_backdrop();
         self->reset_state();
         if (action == Action::Back)
