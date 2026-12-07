@@ -86,6 +86,7 @@ struct ConfInput
 struct ConfAccel
 {
     std::string rga = "off";         ///< Rockchip RGA: on|off
+    std::string dma_buf = "off";     ///< DMA-BUF scanout/draw buffers: on|off
     std::string dma2d = "off";       ///< DMA2D: on|off(尚未实现)
     std::string drm_plane = "off";   ///< DRM plane 合成: on|off(部分实现)
     std::string gpu = "off";         ///< GPU/EGL 合成: on|off(尚未实现)

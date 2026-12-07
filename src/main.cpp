@@ -140,6 +140,13 @@ int main(int argc, char *argv[])
         log_deinit();
         return 1;
     }
+    if (conf.accel.dma_buf == "on" && conf.display.backend != "drm")
+    {
+        LDESK_LOGE("accel: dma_buf=on requires the DRM display backend (got '%s')",
+                   conf.display.backend.c_str());
+        log_deinit();
+        return 1;
+    }
     if (conf.accel.dma2d == "on")
     {
         LDESK_LOGE("accel: dma2d=on but this build has no DMA2D backend");
@@ -159,6 +166,7 @@ int main(int argc, char *argv[])
         return 1;
     }
     setenv("LDESK_RGA", conf.accel.rga.c_str(), 1);
+    setenv("LDESK_DMA_BUF", conf.accel.dma_buf.c_str(), 1);
 
     ldesk_settings_init(nullptr);
     {

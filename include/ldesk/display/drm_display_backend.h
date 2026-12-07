@@ -51,6 +51,8 @@ private:
         uint32_t pitch = 0;
         uint32_t size = 0;
         void *map = nullptr;
+        int dma_fd = -1;
+        bool dma = false;
     };
 
     bool select_connector(const ConfDisplay &conf);
@@ -101,8 +103,10 @@ private:
     RgaBlitter m_rga;
     lv_display_t *m_display = nullptr;
     void *m_draw_buf = nullptr;
+    size_t m_draw_size = 0;
     void *m_rot_buf = nullptr;
     size_t m_rot_cap = 0;
+    bool m_dma_buf = false;
 
     /* Hardware cursor: a dedicated ARGB plane moved without a page flip. */
     std::mutex m_cursor_mutex;

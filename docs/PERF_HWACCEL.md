@@ -36,6 +36,9 @@
 - 板机自带 `librga.so.2`，包内不再重复打包。
 - 日志：`rga: loaded (... self-test passed ...)`、`drm: RGA rotation/copy enabled`。
 - `LDESK_DRM_STATS=1` 的统计行新增 `rga=` 计数，用来确认真的走了 RGA。
+- `[accel] dma_buf=on` 时扫描缓冲改用 `/dev/dma_heap/system` + DRM prime，
+  RGA 直接用 dma-buf fd 写入；LVGL 的源缓冲仍是 CPU 绘制缓冲（下一步再做
+  fd 源零拷贝）。
 
 这些解决了旋转/大块拷贝的 CPU 成本，但**没有改变 LVGL 渲染和 app-host 合成路径**。
 
@@ -101,7 +104,11 @@ perf stat -p $(pidof ldesk) sleep 10
 - aarch64 编译加 `-mcpu=cortex-a76.cortex-a55` / `-mtune`，评估 LTO。
 - 这些不依赖板机专用库，先做。
 
-### P2 DRM / RGA
+### P2 DMA-BUF / DRM / RGA
+
+- [x] 扫描缓冲 DMA-BUF：dma-heap + `drmPrimeFDToHandle` + RGA fd 目标。
+- [ ] LVGL draw buffer 也改成 DMA-BUF，RGA 源走 fd；需要处理 partial flush
+      的区域偏移/stride。
 
 - [x] 用 RGA 替代 `rotate32_tiled()` 的 90/180/270 旋转和大块脏区拷贝；不可用时回退 CPU。
 - [ ] 评估 primary plane rotation 属性；能零拷贝旋转就不走 RGA。

@@ -42,6 +42,7 @@ static const char *kValid =
     "touch_invert_y = off\n"
     "[accel]\n"
     "rga = on\n"
+    "dma_buf = on\n"
     "dma2d = off\n"
     "drm_plane = off\n"
     "gpu = off\n"
@@ -77,6 +78,8 @@ int main()
         CHECK(conf.display.rotation == 0);
         CHECK(conf.apps.runtime == "process");
         CHECK(conf.apps.restart == "restart");
+        CHECK(conf.accel.rga == "on");
+        CHECK(conf.accel.dma_buf == "on");
     }
 
     /* 非法 backend 必须失败 */

@@ -126,6 +126,9 @@ device = /sys/class/backlight/<板机实际节点>
   `input: libinput ready`。失败时看上一条 `dlopen/dlerror` 或 `no usable devices`。
 - **加速器配置**: `[accel]` 里所有项都是 `on|off`；`on` 必须成功，失败会
   以 ERROR 退出，不会静默降级。CPU-only 板子全部写 `off`。
+- **DMA-BUF**: `dma_buf=on` 时日志应出现 `drm: buffers=dma-buf`；如果
+  `/dev/dma_heap/system` 缺失或 prime 失败，会以 ERROR 退出，不回退 dumb buffer。
+  可用 `LDESK_DRM_STATS=1` 对比 `dma_buf=on/off` 的 `flush` 和 CPU。
 - **RGA 单测**: 先单独跑
   `ldesk --check-rga`；通过返回 0，失败返回 1 并打印 `rga:` 的 ERROR 原因。
 - **RGA**: `[accel] rga=on` 时日志应出现

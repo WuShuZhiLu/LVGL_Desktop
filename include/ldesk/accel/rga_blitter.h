@@ -36,9 +36,25 @@ public:
     bool rotate(const void *src, int src_w, int src_h, int src_stride,
                 void *dst, int dst_stride, int rotation);
 
+    /** DMA-BUF variant: both source and destination are dma-buf fds. */
+    bool rotate_fd(int src_fd, int src_w, int src_h, int src_stride,
+                   int dst_fd, int dst_stride, int rotation);
+
+    /** Virtual source -> dma-buf destination (LVGL partial flush buffers). */
+    bool rotate_to_fd(const void *src, int src_w, int src_h, int src_stride,
+                      int dst_fd, int dst_stride, int rotation);
+
     /** Copy a 32-bit region into a destination buffer. */
     bool copy(const void *src, int width, int height, int src_stride,
               void *dst, int dst_stride);
+
+    /** DMA-BUF variant of copy(). */
+    bool copy_fd(int src_fd, int width, int height, int src_stride,
+                 int dst_fd, int dst_stride);
+
+    /** Virtual source -> dma-buf destination. */
+    bool copy_to_fd(const void *src, int width, int height, int src_stride,
+                    int dst_fd, int dst_stride);
 
 private:
     struct Impl;

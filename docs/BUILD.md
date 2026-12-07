@@ -115,6 +115,9 @@ usr/lib/aarch64-linux-gnu/libdrm.a   (或 libdrm.so)
 - RGA：`on` 时运行时 dlopen 系统 `librga.so.2`（板机自带），用 RGA 做
   90/180/270 旋转和大块拷贝；启动时做非方形图案自检。板机可用
   `ldesk --check-rga` 单独验证。
+- `dma_buf`：`on` 时使用 `/dev/dma_heap/system` 分配扫描缓冲，并通过
+  `drmPrimeFDToHandle` 直接挂到 DRM；分配失败会启动报错退出。需要 DRM 后端。
+  当前 RGA 的源仍是 LVGL 的 CPU 绘制缓冲，扫描目标已经是 DMA-BUF。
 - `dma2d` / `drm_plane` / `gpu` 后端尚未实现；写成 `on` 会直接报错退出，
   CPU-only 板子保持 `off` 即可。
 

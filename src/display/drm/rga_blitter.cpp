@@ -36,6 +36,7 @@ struct RgaBlitter::Impl
 #if LDESK_HAS_RGA
     void *handle = nullptr;
     decltype(&wrapbuffer_virtualaddr_t) wrap = nullptr;
+    decltype(&wrapbuffer_fd_t) wrap_fd = nullptr;
     decltype(&imrotate_t) rotate = nullptr;
     decltype(&imcopy_t) copy = nullptr;
 #endif
@@ -154,13 +155,17 @@ bool RgaBlitter::init(bool required)
         }
         auto wrap = reinterpret_cast<decltype(&wrapbuffer_virtualaddr_t)>(
             dlsym(handle, "wrapbuffer_virtualaddr_t"));
+        auto wrap_fd = reinterpret_cast<decltype(&wrapbuffer_fd_t)>(
+            dlsym(handle, "wrapbuffer_fd_t"));
         auto rotate = reinterpret_cast<decltype(&imrotate_t)>(
             dlsym(handle, "imrotate_t"));
         auto copy = reinterpret_cast<decltype(&imcopy_t)>(
             dlsym(handle, "imcopy_t"));
-        if (wrap == nullptr || rotate == nullptr || copy == nullptr)
+        if (wrap == nullptr || wrap_fd == nullptr || rotate == nullptr ||
+            copy == nullptr)
         {
             const char *missing = wrap == nullptr ? "wrapbuffer_virtualaddr_t"
+                                  : wrap_fd == nullptr ? "wrapbuffer_fd_t"
                                   : rotate == nullptr ? "imrotate_t"
                                   : "imcopy_t";
             if (required)
@@ -172,6 +177,7 @@ bool RgaBlitter::init(bool required)
         }
         m_impl->handle = handle;
         m_impl->wrap = wrap;
+        m_impl->wrap_fd = wrap_fd;
         m_impl->rotate = rotate;
         m_impl->copy = copy;
         m_impl->ok = true;
@@ -227,6 +233,7 @@ void RgaBlitter::deinit()
         m_impl->handle = nullptr;
     }
     m_impl->wrap = nullptr;
+    m_impl->wrap_fd = nullptr;
     m_impl->rotate = nullptr;
     m_impl->copy = nullptr;
 #endif
@@ -313,6 +320,152 @@ bool RgaBlitter::rotate(const void *src, int src_w, int src_h, int src_stride,
 #endif
 }
 
+bool RgaBlitter::rotate_fd(int src_fd, int src_w, int src_h, int src_stride,
+                           int dst_fd, int dst_stride, int rotation)
+{
+#if LDESK_HAS_RGA
+    if (m_impl == nullptr || !m_impl->ok || src_fd < 0 || dst_fd < 0)
+    {
+        return false;
+    }
+    if (src_w <= 0 || src_h <= 0 || src_w * src_h < kMinPixels)
+    {
+        return false;
+    }
+    if ((src_stride % 4) != 0 || (dst_stride % 4) != 0) return false;
+
+    int rga_rotation = 0;
+    int dst_w = src_w;
+    int dst_h = src_h;
+    switch (rotation)
+    {
+    case 90:
+        rga_rotation = m_impl->swap_rot ? IM_HAL_TRANSFORM_ROT_90
+                                         : IM_HAL_TRANSFORM_ROT_270;
+        dst_w = src_h;
+        dst_h = src_w;
+        break;
+    case 180:
+        rga_rotation = IM_HAL_TRANSFORM_ROT_180;
+        break;
+    case 270:
+        rga_rotation = m_impl->swap_rot ? IM_HAL_TRANSFORM_ROT_270
+                                         : IM_HAL_TRANSFORM_ROT_90;
+        dst_w = src_h;
+        dst_h = src_w;
+        break;
+    default:
+        return false;
+    }
+
+    const std::lock_guard<std::mutex> lock(m_impl->mutex);
+    rga_buffer_t s = m_impl->wrap_fd(src_fd, src_w, src_h, src_stride / 4,
+                                     src_h, RK_FORMAT_BGRA_8888);
+    rga_buffer_t d = m_impl->wrap_fd(dst_fd, dst_w, dst_h, dst_stride / 4,
+                                     dst_h, RK_FORMAT_BGRA_8888);
+    const IM_STATUS status = m_impl->rotate(s, d, rga_rotation, 1);
+    if (status == IM_STATUS_SUCCESS || status == IM_STATUS_NOERROR)
+    {
+        m_impl->failures = 0;
+        return true;
+    }
+    if (m_impl->failures < 3)
+    {
+        if (m_impl->required)
+            LDESK_LOGE("rga: rotate_fd %dx%d r%d failed (%d)", src_w, src_h,
+                       rotation, (int)status);
+        else
+            LDESK_LOGW("rga: rotate_fd %dx%d r%d failed (%d)", src_w, src_h,
+                       rotation, (int)status);
+    }
+    m_impl->failures++;
+    return false;
+#else
+    (void)src_fd;
+    (void)src_w;
+    (void)src_h;
+    (void)src_stride;
+    (void)dst_fd;
+    (void)dst_stride;
+    (void)rotation;
+    return false;
+#endif
+}
+
+bool RgaBlitter::rotate_to_fd(const void *src, int src_w, int src_h,
+                              int src_stride, int dst_fd, int dst_stride,
+                              int rotation)
+{
+#if LDESK_HAS_RGA
+    if (m_impl == nullptr || !m_impl->ok || src == nullptr || dst_fd < 0)
+    {
+        return false;
+    }
+    if (src_w <= 0 || src_h <= 0 || src_w * src_h < kMinPixels)
+    {
+        return false;
+    }
+    if ((src_stride % 4) != 0 || (dst_stride % 4) != 0) return false;
+
+    int rga_rotation = 0;
+    int dst_w = src_w;
+    int dst_h = src_h;
+    switch (rotation)
+    {
+    case 90:
+        rga_rotation = m_impl->swap_rot ? IM_HAL_TRANSFORM_ROT_90
+                                         : IM_HAL_TRANSFORM_ROT_270;
+        dst_w = src_h;
+        dst_h = src_w;
+        break;
+    case 180:
+        rga_rotation = IM_HAL_TRANSFORM_ROT_180;
+        break;
+    case 270:
+        rga_rotation = m_impl->swap_rot ? IM_HAL_TRANSFORM_ROT_270
+                                         : IM_HAL_TRANSFORM_ROT_90;
+        dst_w = src_h;
+        dst_h = src_w;
+        break;
+    default:
+        return false;
+    }
+
+    const std::lock_guard<std::mutex> lock(m_impl->mutex);
+    rga_buffer_t s = m_impl->wrap(const_cast<void *>(src), src_w, src_h,
+                                  src_stride / 4, src_h,
+                                  RK_FORMAT_BGRA_8888);
+    rga_buffer_t d = m_impl->wrap_fd(dst_fd, dst_w, dst_h, dst_stride / 4,
+                                     dst_h, RK_FORMAT_BGRA_8888);
+    const IM_STATUS status = m_impl->rotate(s, d, rga_rotation, 1);
+    if (status == IM_STATUS_SUCCESS || status == IM_STATUS_NOERROR)
+    {
+        m_impl->failures = 0;
+        return true;
+    }
+    if (m_impl->failures < 3)
+    {
+        if (m_impl->required)
+            LDESK_LOGE("rga: rotate_to_fd %dx%d r%d failed (%d)", src_w, src_h,
+                       rotation, (int)status);
+        else
+            LDESK_LOGW("rga: rotate_to_fd %dx%d r%d failed (%d)", src_w, src_h,
+                       rotation, (int)status);
+    }
+    m_impl->failures++;
+    return false;
+#else
+    (void)src;
+    (void)src_w;
+    (void)src_h;
+    (void)src_stride;
+    (void)dst_fd;
+    (void)dst_stride;
+    (void)rotation;
+    return false;
+#endif
+}
+
 bool RgaBlitter::copy(const void *src, int width, int height, int src_stride,
                       void *dst, int dst_stride)
 {
@@ -354,6 +507,101 @@ bool RgaBlitter::copy(const void *src, int width, int height, int src_stride,
     (void)height;
     (void)src_stride;
     (void)dst;
+    (void)dst_stride;
+    return false;
+#endif
+}
+
+bool RgaBlitter::copy_to_fd(const void *src, int width, int height,
+                            int src_stride, int dst_fd, int dst_stride)
+{
+#if LDESK_HAS_RGA
+    if (m_impl == nullptr || !m_impl->ok || src == nullptr || dst_fd < 0)
+    {
+        return false;
+    }
+    if (width <= 0 || height <= 0 || width * height < kMinPixels)
+    {
+        return false;
+    }
+    if ((src_stride % 4) != 0 || (dst_stride % 4) != 0) return false;
+
+    const std::lock_guard<std::mutex> lock(m_impl->mutex);
+    rga_buffer_t s = m_impl->wrap(const_cast<void *>(src), width, height,
+                                  src_stride / 4, height,
+                                  RK_FORMAT_BGRA_8888);
+    rga_buffer_t d = m_impl->wrap_fd(dst_fd, width, height, dst_stride / 4,
+                                     height, RK_FORMAT_BGRA_8888);
+    const IM_STATUS status = m_impl->copy(s, d, 1);
+    if (status == IM_STATUS_SUCCESS || status == IM_STATUS_NOERROR)
+    {
+        m_impl->failures = 0;
+        return true;
+    }
+    if (m_impl->failures < 3)
+    {
+        if (m_impl->required)
+            LDESK_LOGE("rga: copy_to_fd %dx%d failed (%d)", width, height,
+                       (int)status);
+        else
+            LDESK_LOGW("rga: copy_to_fd %dx%d failed (%d)", width, height,
+                       (int)status);
+    }
+    m_impl->failures++;
+    return false;
+#else
+    (void)src;
+    (void)width;
+    (void)height;
+    (void)src_stride;
+    (void)dst_fd;
+    (void)dst_stride;
+    return false;
+#endif
+}
+
+bool RgaBlitter::copy_fd(int src_fd, int width, int height, int src_stride,
+                         int dst_fd, int dst_stride)
+{
+#if LDESK_HAS_RGA
+    if (m_impl == nullptr || !m_impl->ok || src_fd < 0 || dst_fd < 0)
+    {
+        return false;
+    }
+    if (width <= 0 || height <= 0 || width * height < kMinPixels)
+    {
+        return false;
+    }
+    if ((src_stride % 4) != 0 || (dst_stride % 4) != 0) return false;
+
+    const std::lock_guard<std::mutex> lock(m_impl->mutex);
+    rga_buffer_t s = m_impl->wrap_fd(src_fd, width, height, src_stride / 4,
+                                     height, RK_FORMAT_BGRA_8888);
+    rga_buffer_t d = m_impl->wrap_fd(dst_fd, width, height, dst_stride / 4,
+                                     height, RK_FORMAT_BGRA_8888);
+    const IM_STATUS status = m_impl->copy(s, d, 1);
+    if (status == IM_STATUS_SUCCESS || status == IM_STATUS_NOERROR)
+    {
+        m_impl->failures = 0;
+        return true;
+    }
+    if (m_impl->failures < 3)
+    {
+        if (m_impl->required)
+            LDESK_LOGE("rga: copy_fd %dx%d failed (%d)", width, height,
+                       (int)status);
+        else
+            LDESK_LOGW("rga: copy_fd %dx%d failed (%d)", width, height,
+                       (int)status);
+    }
+    m_impl->failures++;
+    return false;
+#else
+    (void)src_fd;
+    (void)width;
+    (void)height;
+    (void)src_stride;
+    (void)dst_fd;
     (void)dst_stride;
     return false;
 #endif
