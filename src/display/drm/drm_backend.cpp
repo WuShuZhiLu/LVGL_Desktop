@@ -260,6 +260,10 @@ bool DrmDisplayBackend::init(const ConfDisplay &conf)
         drm_fail("open /dev/dri/card0");
         return false;
     }
+    if (drmSetClientCap(m_fd, DRM_CLIENT_CAP_UNIVERSAL_PLANES, 1) != 0)
+    {
+        LDESK_LOGW("drm: universal planes unavailable: %s", strerror(errno));
+    }
     const char *dma_mode = getenv("LDESK_DMA_BUF");
     m_dma_buf = dma_mode != nullptr && strcmp(dma_mode, "on") == 0;
     LDESK_LOGI("drm: buffers=%s", m_dma_buf ? "dma-buf" : "dumb");
