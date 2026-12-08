@@ -40,6 +40,8 @@ struct MppApiFns
     decltype(&mpp_packet_deinit) packet_deinit = nullptr;
     decltype(&mpp_packet_set_pos) packet_set_pos = nullptr;
     decltype(&mpp_packet_set_length) packet_set_length = nullptr;
+    decltype(&mpp_buffer_group_get) buffer_group_get = nullptr;
+    decltype(&mpp_buffer_group_put) buffer_group_put = nullptr;
     decltype(&mpp_frame_deinit) frame_deinit = nullptr;
     decltype(&mpp_frame_get_width) frame_width = nullptr;
     decltype(&mpp_frame_get_height) frame_height = nullptr;
@@ -116,6 +118,8 @@ bool load_api()
         ok &= load_symbol(handle, api.packet_deinit, "mpp_packet_deinit");
         ok &= load_symbol(handle, api.packet_set_pos, "mpp_packet_set_pos");
         ok &= load_symbol(handle, api.packet_set_length, "mpp_packet_set_length");
+        ok &= load_symbol(handle, api.buffer_group_get, "mpp_buffer_group_get");
+        ok &= load_symbol(handle, api.buffer_group_put, "mpp_buffer_group_put");
         ok &= load_symbol(handle, api.frame_deinit, "mpp_frame_deinit");
         ok &= load_symbol(handle, api.frame_width, "mpp_frame_get_width");
         ok &= load_symbol(handle, api.frame_height, "mpp_frame_get_height");
@@ -142,29 +146,70 @@ bool load_api()
     return false;
 }
 
-void destroy_context(MppCtx &ctx)
+void destroy_context(MppCtx &ctx, MppBufferGroup &group)
 {
     if (ctx != nullptr && g_api.destroy != nullptr)
     {
         g_api.destroy(ctx);
         ctx = nullptr;
     }
+    if (group != nullptr && g_api.buffer_group_put != nullptr)
+    {
+        g_api.buffer_group_put(group);
+        group = nullptr;
+    }
 }
 
-bool create_context(MppCtx &ctx, MppApi *&mpi)
+MppBufferGroup create_output_group()
+{
+    const MppBufferType types[] = {
+        MPP_BUFFER_TYPE_DMA_HEAP,
+        MPP_BUFFER_TYPE_DRM,
+        MPP_BUFFER_TYPE_ION,
+        MPP_BUFFER_TYPE_NORMAL,
+    };
+    for (MppBufferType type : types)
+    {
+        MppBufferGroup group = nullptr;
+        const MPP_RET ret = g_api.buffer_group_get(
+            &group, type, MPP_BUFFER_INTERNAL, "ldesk", __FUNCTION__);
+        if (ret == MPP_OK && group != nullptr)
+        {
+            LDESK_LOGI("mpp: output buffer group type=%d", (int)type);
+            return group;
+        }
+    }
+    LDESK_LOGE("mpp: cannot create output buffer group");
+    return nullptr;
+}
+
+bool create_context(MppCtx &ctx, MppApi *&mpi, MppBufferGroup &group)
 {
     ctx = nullptr;
     mpi = nullptr;
+    group = nullptr;
     if (g_api.create(&ctx, &mpi) != MPP_OK || ctx == nullptr || mpi == nullptr)
     {
         LDESK_LOGE("mpp: mpp_create failed");
-        destroy_context(ctx);
+        destroy_context(ctx, group);
         return false;
     }
     if (g_api.init(ctx, MPP_CTX_DEC, MPP_VIDEO_CodingMJPEG) != MPP_OK)
     {
         LDESK_LOGE("mpp: mpp_init(JPEG) failed");
-        destroy_context(ctx);
+        destroy_context(ctx, group);
+        return false;
+    }
+    group = create_output_group();
+    if (group == nullptr)
+    {
+        destroy_context(ctx, group);
+        return false;
+    }
+    if (mpi->control(ctx, MPP_DEC_SET_EXT_BUF_GROUP, group) != MPP_OK)
+    {
+        LDESK_LOGE("mpp: MPP_DEC_SET_EXT_BUF_GROUP failed");
+        destroy_context(ctx, group);
         return false;
     }
     return true;
@@ -262,8 +307,9 @@ bool mpp_probe()
     if (!load_api()) return false;
     MppCtx ctx = nullptr;
     MppApi *mpi = nullptr;
-    if (!create_context(ctx, mpi)) return false;
-    destroy_context(ctx);
+    MppBufferGroup group = nullptr;
+    if (!create_context(ctx, mpi, group)) return false;
+    destroy_context(ctx, group);
     LDESK_LOGI("mpp: JPEG decoder probe passed");
     return true;
 #else
@@ -281,14 +327,15 @@ bool mpp_decode_jpeg(const uint8_t *data, size_t size, int &width, int &height,
 
     MppCtx ctx = nullptr;
     MppApi *mpi = nullptr;
-    if (!create_context(ctx, mpi)) return false;
+    MppBufferGroup group = nullptr;
+    if (!create_context(ctx, mpi, group)) return false;
 
     MppPacket packet = nullptr;
     if (g_api.packet_init(&packet, const_cast<uint8_t *>(data), size) != MPP_OK ||
         packet == nullptr)
     {
         LDESK_LOGE("mpp: packet init failed");
-        destroy_context(ctx);
+        destroy_context(ctx, group);
         return false;
     }
     g_api.packet_set_pos(packet, const_cast<uint8_t *>(data));
@@ -299,7 +346,7 @@ bool mpp_decode_jpeg(const uint8_t *data, size_t size, int &width, int &height,
     if (put != MPP_OK)
     {
         LDESK_LOGE("mpp: decode_put_packet failed (%d)", (int)put);
-        destroy_context(ctx);
+        destroy_context(ctx, group);
         return false;
     }
 
@@ -407,7 +454,7 @@ bool mpp_decode_jpeg(const uint8_t *data, size_t size, int &width, int &height,
         break;
     }
 
-    destroy_context(ctx);
+    destroy_context(ctx, group);
     if (!decoded) LDESK_LOGE("mpp: JPEG decode produced no frame");
     return decoded;
 #else

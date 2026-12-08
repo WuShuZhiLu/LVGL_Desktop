@@ -9,6 +9,7 @@
 #include <ldesk/status.h>
 
 #include <csetjmp>
+#include <chrono>
 #include <mutex>
 #include <cstdio>
 #include <cstdlib>
@@ -414,23 +415,21 @@ extern "C" ldesk_status_t ldesk_image_decode(const char *path,
     {
         return LDESK_ERR_ARGUMENT;
     }
+    const auto started = std::chrono::steady_clock::now();
     std::vector<uint8_t> file;
     const ldesk_status_t read = read_file(path, file);
     if (read != LDESK_OK) return read;
+
+    ldesk_status_t status = LDESK_ERR_UNSUPPORTED;
+    const char *backend = "cpu";
     if (ends_with(path, ".png"))
     {
-        return decode_png(path, file, out);
+        status = decode_png(path, file, out);
     }
-    if (ends_with(path, ".jpg") || ends_with(path, ".jpeg"))
+    else if (ends_with(path, ".jpg") || ends_with(path, ".jpeg"))
     {
-        if (ldesk::mpp_enabled())
+        if (ldesk::mpp_enabled() && !is_progressive_jpeg(file))
         {
-            if (is_progressive_jpeg(file))
-            {
-                LDESK_LOGW("mpp: progressive JPEG is not supported, using CPU: %s",
-                           path);
-                return decode_jpeg(path, file, out);
-            }
             int width = 0;
             int height = 0;
             std::vector<uint8_t> bgra;
@@ -438,11 +437,28 @@ extern "C" ldesk_status_t ldesk_image_decode(const char *path,
                                         bgra))
             {
                 LDESK_LOGE("mpp: jpeg decode failed: %s", path);
-                return LDESK_ERR_DECODE;
+                status = LDESK_ERR_DECODE;
             }
-            return publish(width, height, std::move(bgra), out);
+            else
+            {
+                status = publish(width, height, std::move(bgra), out);
+                backend = "mpp";
+            }
         }
-        return decode_jpeg(path, file, out);
+        else
+        {
+            status = decode_jpeg(path, file, out);
+        }
     }
-    return LDESK_ERR_UNSUPPORTED;
+
+    if (getenv("LDESK_IMAGE_STATS") != nullptr)
+    {
+        const auto ended = std::chrono::steady_clock::now();
+        const double ms =
+            std::chrono::duration<double, std::milli>(ended - started).count();
+        LDESK_LOGI("image: %s %s %.2fms status=%d", backend, path, ms,
+                   (int)status);
+    }
+    return status;
 }
+

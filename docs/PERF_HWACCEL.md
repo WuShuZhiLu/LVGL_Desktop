@@ -58,7 +58,8 @@
 命令：
 
 ```sh
-sudo LDESK_DRM_STATS=1 /usr/local/bin/ldesk 2>&1 | tee /tmp/ldesk-perf.log
+sudo LDESK_DRM_STATS=1 LDESK_IMAGE_STATS=1 /usr/local/bin/ldesk
+# zlog 写入 /var/log/ldesk.log（1MB x 3），stderr 同时可见
 ```
 
 同时采集：
@@ -79,6 +80,7 @@ perf stat -p $(pidof ldesk) sleep 10
 | `present` | page flip / SetCrtc 提交时间 |
 | CPU | 总占用、各线程占用、频率/温度 |
 | 场景 | 哪个页面、是否动画、是否触摸 |
+| `image:` | `LDESK_IMAGE_STATS=1` 时记录 JPEG/PNG 解码耗时和 backend（cpu/mpp） |
 
 判断：
 
@@ -158,7 +160,7 @@ perf stat -p $(pidof ldesk) sleep 10
 ## 5. 下一步
 
 1. 板机跑第 2 节场景，分别用 `rga=on` 和 `rga=off` 各采一组
-   `/tmp/ldesk-perf.log`，同时记录 `top -H` / `perf stat`。
+   `/var/log/ldesk.log`，同时记录 `top -H` / `perf stat`。
 2. 看 `rga=` 是否增长、`flush` 是否下降；如果 `flush` 没降，说明瓶颈在 LVGL
    render，不在旋转/拷贝。
 3. 如果 `flush` 已低但 `frame` 高，进入 P1：局部刷新、绘制线程、编译选项。
