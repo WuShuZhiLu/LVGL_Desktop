@@ -101,10 +101,9 @@ usr/lib/aarch64-linux-gnu/libdrm.a   (或 libdrm.so)
   生成 `apps/<app>/resources/icons/<边长>.png` 多档尺寸（48~256），桌面按图块尺寸选档；
 - 全量 CJK 字体在 `resources/fonts/NotoSansSC-Regular.ttf`，安装到
   `/opt/ldesk/fonts/`；缺失时 UI 仍用本地子集字体；
-- 输入后端固定为 libinput：优先加载系统 `libinput.so.10`（与系统 udev/quirks
-  匹配）；系统缺失时才回退到包内 `/opt/ldesk/lib` 的
-  `libinput + libmtdev + libwacom + libgudev`。没有 evdev 回退。
-  `libudev/libevdev/glib` 始终使用系统库。
+- 输入后端固定为 libinput：先扫产品库目录 `/opt/ldesk/lib`（包内
+  `libinput + libmtdev + libwacom + libgudev`），找不到再走系统路径。
+  没有 evdev 回退；`libudev/libevdev/glib` 使用系统库。
   libinput 1.20 的设备 quirks 随包安装到 `/usr/share/libinput`（该版本硬编码
   此目录；缺文件时会报 `failed to find data files`）。
 - `[input] touch = auto` 时由 libinput 枚举触摸设备，也可写显式 `/dev/input/...`。

@@ -134,8 +134,9 @@ bool RgaBlitter::init(bool required)
     if (m_impl->ok) return true;
 
 #if LDESK_HAS_RGA
-    /* Device library: use the board's system RGA, not /opt/ldesk/lib. */
+    /* Scan the product library dir first, then the system paths. */
     const char *names[] = {
+        "/opt/ldesk/lib/librga.so.2",
         "librga.so.2",
         "librga.so.1",
         "librga.so",

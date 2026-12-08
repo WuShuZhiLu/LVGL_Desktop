@@ -26,7 +26,7 @@
 ### 已接入的可选 RGA
 
 - `src/display/drm/rga_blitter.cpp` 通过 `dlopen("librga.so.2")` 调用
-  `imrotate_t/imcopy_t`；只用板机系统库，不产生硬链接依赖。
+  `imrotate_t/imcopy_t`；先扫 `/opt/ldesk/lib`，再走系统库，不产生硬链接依赖。
 - 用于 90/180/270 旋转，以及面积 ≥ 16K 像素的脏区拷贝；小区域仍走 CPU。
 - 启动时用 128x128 图案做旋转/拷贝自检，并自动尝试 90/270 两种方向映射；
   自检失败、库缺失或单次失败都会回退 CPU。

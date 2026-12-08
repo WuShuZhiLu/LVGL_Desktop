@@ -90,8 +90,9 @@ bool load_api()
     if (g_loaded) return g_ok;
     g_loaded = true;
 
-    /* Device library: use the board's system MPP, not /opt/ldesk/lib. */
+    /* Scan the product library dir first, then the system paths. */
     const char *names[] = {
+        "/opt/ldesk/lib/librockchip_mpp.so.0",
         "librockchip_mpp.so.0",
         "librockchip_mpp.so.1",
         "librockchip_mpp.so",
