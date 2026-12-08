@@ -50,4 +50,10 @@ then
     rmdir "$REMOTE_QUIRKS" 2>/dev/null || true
 fi
 
+rm -f /etc/ld.so.conf.d/ldesk.conf
+if command -v ldconfig >/dev/null 2>&1
+then
+    ldconfig
+fi
+
 echo "uninstall ok"

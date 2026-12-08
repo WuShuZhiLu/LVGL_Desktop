@@ -134,9 +134,9 @@ bool RgaBlitter::init(bool required)
     if (m_impl->ok) return true;
 
 #if LDESK_HAS_RGA
-    /* Scan the product library dir first, then the system paths. */
+    /* The dynamic loader searches /opt/ldesk/lib (ld.so.conf) and then the
+       system paths. Keep this as sonames so the loader owns the path policy. */
     const char *names[] = {
-        "/opt/ldesk/lib/librga.so.2",
         "librga.so.2",
         "librga.so.1",
         "librga.so",

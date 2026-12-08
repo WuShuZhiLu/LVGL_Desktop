@@ -90,9 +90,8 @@ bool load_api()
     if (g_loaded) return g_ok;
     g_loaded = true;
 
-    /* Scan the product library dir first, then the system paths. */
+    /* The dynamic loader owns the path policy (/opt/ldesk/lib + system). */
     const char *names[] = {
-        "/opt/ldesk/lib/librockchip_mpp.so.0",
         "librockchip_mpp.so.0",
         "librockchip_mpp.so.1",
         "librockchip_mpp.so",

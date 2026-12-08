@@ -101,9 +101,11 @@ usr/lib/aarch64-linux-gnu/libdrm.a   (或 libdrm.so)
   生成 `apps/<app>/resources/icons/<边长>.png` 多档尺寸（48~256），桌面按图块尺寸选档；
 - 全量 CJK 字体在 `resources/fonts/NotoSansSC-Regular.ttf`，安装到
   `/opt/ldesk/fonts/`；缺失时 UI 仍用本地子集字体；
-- 输入后端固定为 libinput：先扫产品库目录 `/opt/ldesk/lib`（包内
-  `libinput + libmtdev + libwacom + libgudev`），找不到再走系统路径。
-  没有 evdev 回退；`libudev/libevdev/glib` 使用系统库。
+- 运行时库搜索由系统动态加载器负责：`install.sh` 写入
+  `/etc/ld.so.conf.d/ldesk.conf`（内容为 `/opt/ldesk/lib`）并执行 `ldconfig`。
+  查找顺序是 `/opt/ldesk/lib` → 系统路径，哪个存在用哪个；都找不到才报错。
+- 输入后端固定为 libinput；包内带 `libinput + libmtdev + libwacom + libgudev`
+  到 `/opt/ldesk/lib`。没有 evdev 回退；`libudev/libevdev/glib` 使用系统库。
   libinput 1.20 的设备 quirks 随包安装到 `/usr/share/libinput`（该版本硬编码
   此目录；缺文件时会报 `failed to find data files`）。
 - `[input] touch = auto` 时由 libinput 枚举触摸设备，也可写显式 `/dev/input/...`。
@@ -119,8 +121,9 @@ usr/lib/aarch64-linux-gnu/libdrm.a   (或 libdrm.so)
   扫描缓冲，扫描缓冲通过 `drmPrimeFDToHandle` 挂到 DRM。RGA 旋转/拷贝走
   fd → fd，不再经过 CPU 拷贝；CPU 兜底路径会做 `DMA_BUF_IOCTL_SYNC`。
   分配/prime 失败会启动报错退出，需要 DRM 后端。
-- `mpp`：编译期使用 SDK 的 `rockchip/rk_mpi.h` 等头文件，运行时 dlopen
-  板机系统 `librockchip_mpp.so.0`。`on` 时启动会探测 JPEG 解码上下文，
+- `mpp`：编译期使用 SDK 的 `rockchip/rk_mpi.h` 等头文件，运行时
+  `dlopen("librockchip_mpp.so.0")`，同样由系统加载器按
+  `/opt/ldesk/lib` → 系统路径查找。`on` 时启动会探测 JPEG 解码上下文，
   失败直接报错退出。JPEG 图像走 MPP（baseline），progressive JPEG 仍走
   libjpeg-turbo。
 - 视频不自己写 raw MPP 解复用/解码；优先用板机的 Rockchip ffmpeg

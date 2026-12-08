@@ -184,34 +184,15 @@ LibinputApi *try_load(const char *name)
 
 bool LibinputInputBackend::load_api()
 {
-    /* The product lib dir is scanned first (bundled runtime + quirks), then
-       the normal system paths. */
-    const std::string bundled = "/opt/ldesk/lib/libinput.so.10";
-    if (access(bundled.c_str(), R_OK) == 0)
-    {
-        const char *preload[] = {"libmtdev.so.1", "libgudev-1.0.so.0",
-                                 "libwacom.so.9"};
-        for (const char *name : preload)
-        {
-            const std::string path = "/opt/ldesk/lib/" + std::string(name);
-            dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL | RTLD_NODELETE);
-        }
-        if (LibinputApi *api = try_load(bundled.c_str()))
-        {
-            m_api = api;
-            LDESK_LOGI("input: libinput loaded (bundled %s)", bundled.c_str());
-            return true;
-        }
-    }
-
-    const char *system_names[] = {"libinput.so.10", "libinput.so.1",
-                                  "libinput.so"};
-    for (const char *name : system_names)
+    /* The loader searches /opt/ldesk/lib (ld.so.conf) and then the system
+       paths. No per-library path policy in the code. */
+    const char *names[] = {"libinput.so.10", "libinput.so.1", "libinput.so"};
+    for (const char *name : names)
     {
         if (LibinputApi *api = try_load(name))
         {
             m_api = api;
-            LDESK_LOGI("input: libinput loaded (system %s)", name);
+            LDESK_LOGI("input: libinput loaded (%s)", name);
             return true;
         }
     }
