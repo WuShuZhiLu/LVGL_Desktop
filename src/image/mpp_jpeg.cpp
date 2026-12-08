@@ -73,6 +73,9 @@ std::once_flag g_rga_once;
 bool g_rga_ready = false;
 bool g_loaded = false;
 bool g_ok = false;
+MppCtx g_ctx = nullptr;
+MppApi *g_mpi = nullptr;
+bool g_ctx_ready = false;
 
 template <typename T>
 bool load_symbol(void *handle, T &target, const char *name)
@@ -321,10 +324,31 @@ bool mpp_probe()
 {
 #if LDESK_HAS_MPP
     if (!load_api()) return false;
-    MppCtx ctx = nullptr;
-    MppApi *mpi = nullptr;
-    if (!create_context(ctx, mpi)) return false;
-    destroy_context(ctx);
+    if (g_ctx_ready) return true;
+    if (!create_context(g_ctx, g_mpi)) return false;
+
+    MppDecCfg cfg = nullptr;
+    if (g_api.dec_cfg_init(&cfg) != MPP_OK || cfg == nullptr)
+    {
+        LDESK_LOGE("mpp: decoder cfg init failed");
+        destroy_context(g_ctx);
+        g_mpi = nullptr;
+        return false;
+    }
+    MPP_RET ret = g_mpi->control(g_ctx, MPP_DEC_GET_CFG, cfg);
+    if (ret == MPP_OK)
+        ret = g_api.dec_cfg_set_u32(cfg, "base:split_parse", 1);
+    if (ret == MPP_OK)
+        ret = g_mpi->control(g_ctx, MPP_DEC_SET_CFG, cfg);
+    g_api.dec_cfg_deinit(&cfg);
+    if (ret != MPP_OK)
+    {
+        LDESK_LOGE("mpp: decoder cfg setup failed (%d)", (int)ret);
+        destroy_context(g_ctx);
+        g_mpi = nullptr;
+        return false;
+    }
+    g_ctx_ready = true;
     LDESK_LOGI("mpp: JPEG decoder probe passed");
     return true;
 #else
@@ -338,29 +362,10 @@ bool mpp_decode_jpeg(const uint8_t *data, size_t size, int &width, int &height,
 {
 #if LDESK_HAS_MPP
     if (data == nullptr || size == 0) return false;
-    if (!load_api()) return false;
+    if (!mpp_probe()) return false;
 
-    MppCtx ctx = nullptr;
-    MppApi *mpi = nullptr;
-    if (!create_context(ctx, mpi)) return false;
-
-    MppDecCfg cfg = nullptr;
-    if (g_api.dec_cfg_init(&cfg) != MPP_OK || cfg == nullptr)
-    {
-        LDESK_LOGE("mpp: decoder cfg init failed");
-        destroy_context(ctx);
-        return false;
-    }
-    if (mpi->control(ctx, MPP_DEC_GET_CFG, cfg) != MPP_OK)
-    {
-        LDESK_LOGW("mpp: MPP_DEC_GET_CFG failed");
-    }
-    g_api.dec_cfg_set_u32(cfg, "base:split_parse", 1);
-    if (mpi->control(ctx, MPP_DEC_SET_CFG, cfg) != MPP_OK)
-    {
-        LDESK_LOGW("mpp: MPP_DEC_SET_CFG failed");
-    }
-    g_api.dec_cfg_deinit(&cfg);
+    MppCtx ctx = g_ctx;
+    MppApi *mpi = g_mpi;
 
     MppBufferGroup in_group = nullptr;
     MppBuffer in_buf = nullptr;
@@ -373,7 +378,7 @@ bool mpp_decode_jpeg(const uint8_t *data, size_t size, int &width, int &height,
         if (in_buf != nullptr) g_api.buffer_put(in_buf, "mpp_decode_jpeg");
         if (in_group != nullptr) g_api.buffer_group_put(in_group);
         if (out_group != nullptr) g_api.buffer_group_put(out_group);
-        destroy_context(ctx);
+        if (mpi != nullptr && mpi->reset != nullptr) mpi->reset(ctx);
     };
 
     in_group = create_group(false, size);
