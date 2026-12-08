@@ -311,6 +311,11 @@ int main()
             (int)lv_display_get_horizontal_resolution(disp),
             (int)lv_display_get_vertical_resolution(disp),
             (int)lv_display_get_rotation(disp));
+    if (getenv("LDESK_SHOW_FPS") != nullptr &&
+        strcmp(getenv("LDESK_SHOW_FPS"), "1") == 0)
+    {
+        lv_sysmon_show_performance(disp);
+    }
 
     ldesk::InputRouter router;
     const bool sim_mode = getenv("LDESK_APP_HOST_SIM") != nullptr;

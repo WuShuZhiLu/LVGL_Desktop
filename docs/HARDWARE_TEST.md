@@ -135,6 +135,13 @@ device = /sys/class/backlight/<板机实际节点>
   `rga=off` 才走 CPU 转换。
 - **图片耗时**: `LDESK_IMAGE_STATS=1` 时日志出现 `image: mpp ...ms` 或
   `image: cpu ...ms`，用于对比 MPP/CPU 解码。
+- **FPS 叠加**: `LDESK_SHOW_FPS=1` 时屏幕右上角显示 LVGL FPS/CPU；
+  `LDESK_DRM_STATS=1` 则每 120 帧输出实际 page flip FPS。
+- **显示模式**: 启动日志会列出 connector 的全部 modes，并输出
+  `drm: selected mode 480x800@...Hz`。如果 60Hz 存在就会被选中。
+- **鼠标图层**: 用 `modetest -p` 查看 plane 的 `type` 属性；`Cursor` 是硬件
+  光标层，`Overlay` 可尝试 `LDESK_HW_CURSOR=overlay`。没有 Cursor 层时
+  ldesk 会回退 LVGL 软件光标。
 - **MPP 单测**: 先单独跑
   `ldesk --check-mpp`；通过返回 0，失败返回 1 并打印 `mpp:` 的 ERROR 原因。
 - **视频硬解**: 板机确认

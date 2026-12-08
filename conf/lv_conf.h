@@ -28,6 +28,11 @@
 
 /* 16ms: input read + render at ~60Hz; raise to 33 if a slow panel needs it */
 #define LV_DEF_REFR_PERIOD       16
+
+/* Runtime FPS/CPU overlay, enabled only when LDESK_SHOW_FPS=1. */
+#define LV_USE_SYSMON            1
+#define LV_USE_PERF_MONITOR      1
+#define LV_USE_PERF_MONITOR_POS  LV_ALIGN_TOP_RIGHT
 #define LV_TICK_CUSTOM           0
 
 /* 字体 */

@@ -803,8 +803,7 @@ bool DrmDisplayBackend::select_connector(const ConfDisplay &conf)
     }
 
     drmModeModeInfo *mode = nullptr;
-    drmModeModeInfo *preferred = nullptr;
-    char modes[256] = {};
+    char modes[512] = {};
     for (int idx = 0; idx < chosen->count_modes; idx++)
     {
         drmModeModeInfo *item = &chosen->modes[idx];
@@ -817,17 +816,14 @@ bool DrmDisplayBackend::select_connector(const ConfDisplay &conf)
         {
             continue;
         }
-        if (mode == nullptr)
+        /* Prefer the highest refresh for the configured resolution instead
+           of blindly taking the first/preferred timing. */
+        if (mode == nullptr || item->vrefresh > mode->vrefresh)
         {
             mode = item;
         }
-        if (item->type & DRM_MODE_TYPE_PREFERRED)
-        {
-            preferred = item;
-            break;
-        }
     }
-    mode = (preferred != nullptr) ? preferred : mode;
+    LDESK_LOGI("drm: connector %s modes: %s", m_conn_name, modes);
     if (mode == nullptr)
     {
         LDESK_LOGE("connector %s has no mode %dx%d (available: %s)",
@@ -840,6 +836,8 @@ bool DrmDisplayBackend::select_connector(const ConfDisplay &conf)
     m_width = mode->hdisplay;
     m_height = mode->vdisplay;
     m_mode = *mode;
+    LDESK_LOGI("drm: selected mode %ux%u@%uHz", m_mode.hdisplay,
+               m_mode.vdisplay, m_mode.vrefresh);
 
     /* Prefer the panel size from config; fall back to EDID when absent. */
     if (conf.diagonal_in > 0.0f)

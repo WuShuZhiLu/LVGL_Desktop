@@ -81,6 +81,7 @@ perf stat -p $(pidof ldesk) sleep 10
 | CPU | 总占用、各线程占用、频率/温度 |
 | 场景 | 哪个页面、是否动画、是否触摸 |
 | `image:` | `LDESK_IMAGE_STATS=1` 时记录 JPEG/PNG 解码耗时和 backend（cpu/mpp） |
+| 屏幕 FPS | `LDESK_SHOW_FPS=1` 时右上角 LVGL FPS/CPU 叠加 |
 
 判断：
 

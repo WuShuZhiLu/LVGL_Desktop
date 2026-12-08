@@ -70,7 +70,9 @@ int main(int argc, char *argv[])
     g_restart_argv = argv;
     if (log_init("/etc/ldesk/zlog.conf", "zlog.conf") != 0)
     {
-        fprintf(stderr, "ldesk: zlog conf not found, fallback to stderr\n");
+        fprintf(stderr,
+                "ldesk: zlog init failed (config missing/unreadable, or "
+                "/var/log/ldesk.log not writable), fallback to stderr\n");
     }
     ldesk_install_crash_handlers("ldesk");
 
@@ -231,6 +233,11 @@ int main(int argc, char *argv[])
     if (backend->dpi() > 0)
     {
         lv_display_set_dpi(disp, backend->dpi());
+    }
+    if (getenv("LDESK_SHOW_FPS") != nullptr &&
+        strcmp(getenv("LDESK_SHOW_FPS"), "1") == 0)
+    {
+        lv_sysmon_show_performance(disp);
     }
 
     /* 集中输入:在 Shell UI 创建前初始化,以便控件加入默认 focus group */
