@@ -21,7 +21,6 @@
 #include <mpp_packet.h>
 #include <rk_mpi.h>
 #include <rk_mpi_cmd.h>
-#include <rk_vdec_cfg.h>
 #endif
 
 namespace ldesk
@@ -358,28 +357,6 @@ bool mpp_probe()
     if (!load_api()) return false;
     if (g_ctx_ready) return true;
     if (!create_context(g_ctx, g_mpi)) return false;
-
-    MppDecCfg cfg = nullptr;
-    if (g_api.dec_cfg_init(&cfg) != MPP_OK || cfg == nullptr)
-    {
-        LDESK_LOGE("mpp: decoder cfg init failed");
-        destroy_context(g_ctx);
-        g_mpi = nullptr;
-        return false;
-    }
-    MPP_RET ret = g_mpi->control(g_ctx, MPP_DEC_GET_CFG, cfg);
-    if (ret == MPP_OK)
-        ret = g_api.dec_cfg_set_u32(cfg, "base:split_parse", 1);
-    if (ret == MPP_OK)
-        ret = g_mpi->control(g_ctx, MPP_DEC_SET_CFG, cfg);
-    g_api.dec_cfg_deinit(&cfg);
-    if (ret != MPP_OK)
-    {
-        LDESK_LOGE("mpp: decoder cfg setup failed (%d)", (int)ret);
-        destroy_context(g_ctx);
-        g_mpi = nullptr;
-        return false;
-    }
     g_ctx_ready = true;
     LDESK_LOGI("mpp: JPEG decoder probe passed");
     return true;
@@ -409,6 +386,12 @@ bool mpp_decode_jpeg(const uint8_t *data, size_t size, int &width, int &height,
 
     MppCtx ctx = g_ctx;
     MppApi *mpi = g_mpi;
+
+    RK_U32 split = 1;
+    if (mpi->control(ctx, MPP_DEC_SET_PARSER_SPLIT_MODE, &split) != MPP_OK)
+    {
+        LDESK_LOGW("mpp: split parser setup failed");
+    }
 
     MppBufferGroup in_group = nullptr;
     MppBuffer in_buf = nullptr;
