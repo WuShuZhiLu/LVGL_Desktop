@@ -392,6 +392,11 @@ bool mpp_decode_jpeg(const uint8_t *data, size_t size, int &width, int &height,
     {
         LDESK_LOGW("mpp: split parser setup failed");
     }
+    MppFrameFormat out_fmt = MPP_FMT_YUV420SP;
+    if (mpi->control(ctx, MPP_DEC_SET_OUTPUT_FORMAT, &out_fmt) != MPP_OK)
+    {
+        LDESK_LOGW("mpp: output format setup failed");
+    }
 
     MppBufferGroup in_group = nullptr;
     MppBuffer in_buf = nullptr;
@@ -409,6 +414,11 @@ bool mpp_decode_jpeg(const uint8_t *data, size_t size, int &width, int &height,
         if (out_group != nullptr) g_api.buffer_group_put(out_group);
         if (in_group != nullptr) g_api.buffer_group_put(in_group);
         if (mpi != nullptr && mpi->reset != nullptr) mpi->reset(ctx);
+    };
+
+    auto discard_frame = [&](MppFrame &f) {
+        if (f != nullptr && f != frame) g_api.frame_deinit(&f);
+        f = nullptr;
     };
 
     in_group = create_group(false, size);
@@ -499,14 +509,13 @@ bool mpp_decode_jpeg(const uint8_t *data, size_t size, int &width, int &height,
         if (g_api.frame_info_change(out))
         {
             LDESK_LOGE("mpp: unexpected info-change frame");
-            g_api.frame_deinit(&out);
+            discard_frame(out);
             break;
         }
         if (g_api.frame_errinfo(out))
         {
             LDESK_LOGE("mpp: frame decode error");
-            g_api.frame_deinit(&out);
-            if (out == frame) frame = nullptr;
+            discard_frame(out);
             break;
         }
 
@@ -519,8 +528,7 @@ bool mpp_decode_jpeg(const uint8_t *data, size_t size, int &width, int &height,
             MPP_FRAME_FMT_IS_TILE(raw_fmt))
         {
             LDESK_LOGE("mpp: unsupported frame format 0x%x", (unsigned)raw_fmt);
-            g_api.frame_deinit(&out);
-            if (out == frame) frame = nullptr;
+            discard_frame(out);
             break;
         }
         const MppFrameFormat fmt =
@@ -529,8 +537,7 @@ bool mpp_decode_jpeg(const uint8_t *data, size_t size, int &width, int &height,
         if (w <= 0 || h <= 0 || hs <= 0 || vs <= 0 || buffer == nullptr)
         {
             LDESK_LOGE("mpp: invalid frame %dx%d stride=%dx%d", w, h, hs, vs);
-            g_api.frame_deinit(&out);
-            if (out == frame) frame = nullptr;
+            discard_frame(out);
             break;
         }
         RgaBlitter::YuvFormat yuv = RgaBlitter::YuvFormat::Nv12;
@@ -539,8 +546,7 @@ bool mpp_decode_jpeg(const uint8_t *data, size_t size, int &width, int &height,
         else if (fmt != MPP_FMT_YUV420SP)
         {
             LDESK_LOGE("mpp: unsupported YUV format 0x%x", (unsigned)fmt);
-            g_api.frame_deinit(&out);
-            if (out == frame) frame = nullptr;
+            discard_frame(out);
             break;
         }
 
@@ -554,8 +560,7 @@ bool mpp_decode_jpeg(const uint8_t *data, size_t size, int &width, int &height,
             }
             catch (const std::bad_alloc &)
             {
-                g_api.frame_deinit(&out);
-                if (out == frame) frame = nullptr;
+                discard_frame(out);
                 break;
             }
             if (fd < 0 ||
@@ -563,8 +568,7 @@ bool mpp_decode_jpeg(const uint8_t *data, size_t size, int &width, int &height,
                                            w * 4))
             {
                 LDESK_LOGE("mpp: RGA yuv->bgra failed");
-                g_api.frame_deinit(&out);
-                if (out == frame) frame = nullptr;
+                discard_frame(out);
                 break;
             }
             decoded = true;
@@ -576,8 +580,7 @@ bool mpp_decode_jpeg(const uint8_t *data, size_t size, int &width, int &height,
             if (base == nullptr)
             {
                 LDESK_LOGE("mpp: frame buffer has no CPU mapping");
-                g_api.frame_deinit(&out);
-                if (out == frame) frame = nullptr;
+                discard_frame(out);
                 break;
             }
             decoded = convert_yuv(base, w, h, hs, vs, fmt, bgra);
@@ -587,8 +590,7 @@ bool mpp_decode_jpeg(const uint8_t *data, size_t size, int &width, int &height,
             width = w;
             height = h;
         }
-        g_api.frame_deinit(&out);
-        if (out == frame) frame = nullptr;
+        discard_frame(out);
         break;
     }
 
