@@ -122,8 +122,8 @@ device = /sys/class/backlight/<板机实际节点>
 - **操作**: 重命名、删除需二次确认；删除后列表与预览同步；刷新不丢当前位置。
 - **Root**: 抽屉底部开启需确认，顶部出现 ROOT；关闭后若当前不在用户目录，
   应回到 `/home`，不留下 root 路径的 history。
-- **输入后端**: 日志应出现 `input: libinput loaded (libinput.so.10)` 和
-  `input: libinput ready`。失败时看上一条 `dlopen/dlerror` 或 `no usable devices`。
+- **输入后端**: 日志应出现 `input: libinput loaded (system libinput.so.10)`
+  和 `input: libinput ready`；只有系统库缺失时才出现 `bundled ...`。失败时看上一条 `dlopen/dlerror` 或 `no usable devices`。
 - **加速器配置**: `[accel]` 里所有项都是 `on|off`；`on` 必须成功，失败会
   以 ERROR 退出，不会静默降级。CPU-only 板子全部写 `off`。
 - **DMA-BUF**: `dma_buf=on` 时日志应出现 `drm: buffers=dma-buf`；绘制和扫描

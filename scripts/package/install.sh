@@ -43,6 +43,10 @@ fi
 if [ -d "$PKG_FILES/opt/ldesk/lib" ]
 then
     mkdir -p "$REMOTE_LIB"
+    # Remove stale device libs from older ldesk packages. RGA/MPP always come
+    # from the board image; libinput may still use the bundled fallback.
+    rm -f "$REMOTE_LIB"/librga.so* "$REMOTE_LIB"/librockchip_mpp.so* \
+          "$REMOTE_LIB"/librockchip_vpu.so*
     cp -a "$PKG_FILES/opt/ldesk/lib/." "$REMOTE_LIB/"
 fi
 # libinput 1.20 硬编码 /usr/share/libinput;没有 quirks 会报 data files 缺失。
