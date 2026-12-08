@@ -28,7 +28,7 @@ execute_process(COMMAND git rev-parse --short HEAD
                 WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
                 OUTPUT_VARIABLE LDESK_GIT_COMMIT
                 OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-execute_process(COMMAND git status --porcelain
+execute_process(COMMAND git status --porcelain --untracked-files=no
                 WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
                 OUTPUT_VARIABLE LDESK_GIT_STATUS
                 OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
