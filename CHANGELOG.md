@@ -14,7 +14,18 @@
 
 ## Unreleased
 
-（暂无）
+### 新增
+
+- 新增 **硬件加速**：显式 `[accel] rga` / `dma_buf` / `mpp` 开关；RGA 旋转/缩放/YUV 转换、DMA-BUF 扫描与绘制缓冲、MPP JPEG 异步硬解。开关为 `on` 时初始化失败直接报错，不静默回退 CPU。
+- 新增 **Media**：照片、音乐、视频共用一个应用、一个 manifest 和一个 dock 图标；照片支持缩略图网格、全屏查看、缩放与切换，音乐/视频支持列表、播放/暂停、上一首/下一首、进度与时长。视频优先使用板端 ffmpeg 的 `h264_rkmpp`/`hevc_rkmpp` 硬解，缺失时明确提示。
+- 图片/媒体库不再自动扫描 `~/Pictures`、`~/Music`、`~/Videos`；用户点右上角 `+` 通过文件选择器添加，列表保存到设置，下次启动保留。
+- 文件管理预览保持轻量，“打开”通过 shell launch-file 把路径交给 Media 对应 surface。
+- 常驻 dock 固定为 Settings / Files / Terminal / Media（`dock_order`）；之后开发的应用默认 `dock:false`，仅在运行时临时出现在 dock，关闭后移除。
+
+### 修复
+
+- 修复 DRM universal planes 下的光标 plane 发现；MPP JPEG 强制 NV12 输出并修正帧所有权。
+- FPS 覆盖层默认隐藏，只有 `LDESK_SHOW_FPS=1` 时才显示，不再盖住应用页头。
 
 ## v0.2.0 - 2026-12-06
 
@@ -28,10 +39,6 @@
 - Shell 大屏桌面改为左侧应用 rail + 右上大时钟 + 30% 宽 dock；小屏保持手机图标行与 42% dock。
 - 终端大屏布局改为页头下方左侧会话栏（200/260 px）+ 右侧终端卡片；会话行显示名称、工作目录、关闭按钮，底部为整宽“新建终端”，3.5″ 紧凑布局继续使用横向标签。
 - 应用真正后台运行：回到桌面时 app-host 挂起 LVGL 循环并让出 DRM/输入，保留页面和终端/文件状态；再次点击 dock 图标从原状态继续，dock 圆点持续显示。窗口 × / `exit` 仍结束进程，长按 dock 圆点可关闭后台实例。
-- 新增 **Media**：照片、音乐、视频共用一个应用、一个 manifest 和一个 dock 图标；照片支持缩略图网格、全屏查看、缩放与切换，音乐/视频支持列表、播放/暂停、上一首/下一首、进度与时长。视频优先使用板端 ffmpeg 的 `h264_rkmpp`/`hevc_rkmpp` 硬解，缺失时明确提示。
-- 图片/媒体库不再自动扫描 `~/Pictures`、`~/Music`、`~/Videos`；用户点右上角 `+` 通过文件选择器添加，列表保存到设置，下次启动保留。
-- 文件管理预览保持轻量，“打开”通过 shell launch-file 把路径交给 Media 对应 surface。
-- 常驻 dock 固定为 Settings / Files / Terminal / Media（`dock_order`）；之后开发的应用默认 `dock:false`，仅在运行时临时出现在 dock，关闭后移除。
 
 ### 修复
 
