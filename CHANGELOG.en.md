@@ -16,7 +16,31 @@ Format:
 
 ## Unreleased
 
-(none yet)
+### Added
+
+- New **hardware acceleration**: explicit `[accel] rga` / `dma_buf` / `mpp`
+  switches; RGA rotate/scale/YUV conversion, DMA-BUF scanout and draw buffers,
+  and async MPP JPEG decode. With a switch on, initialization failure is fatal
+  and never silently falls back to CPU.
+- New **Media** app: photos, music and video share one manifest and one dock
+  icon. Photos get a thumbnail grid, full-screen view, zoom and prev/next;
+  music/video get a list, play/pause, prev/next, progress and duration. Video
+  prefers the board ffmpeg `h264_rkmpp`/`hevc_rkmpp` decoders and reports a
+  clear error when the backend is missing.
+- Images and media are no longer scanned from default folders. Use the top-right
+  `+` file picker to add them; the list is persisted and restored on next launch.
+- File manager previews stay lightweight; "Open" hands the path to the matching
+  Media surface through the Shell launch-file request.
+- The permanent dock is Settings / Files / Terminal / Media (`dock_order`). New
+  apps default to `dock:false`: they appear in the dock only while running and
+  are removed when closed.
+
+### Fixed
+
+- Fixed DRM cursor-plane discovery with universal planes; MPP JPEG now forces
+  NV12 output and owns its frames correctly.
+- The FPS overlay is hidden by default and only shown with `LDESK_SHOW_FPS=1`,
+  so it no longer covers app headers.
 
 ## v0.2.0 - 2026-12-06
 
@@ -46,18 +70,6 @@ Format:
   dock icon resumes from that state and the dock dot stays lit. The window ×
   and `exit` still terminate the process; long-pressing the dock icon closes a
   background instance.
-- New **Media** app: photos, music and video share one manifest and one dock
-  icon. Photos get a thumbnail grid, full-screen view, zoom and prev/next;
-  music/video get a list, play/pause, prev/next, progress and duration. Video
-  prefers the board ffmpeg `h264_rkmpp`/`hevc_rkmpp` decoders and reports a
-  clear error when the backend is missing.
-- Images and media are no longer scanned from default folders. Use the top-right
-  `+` file picker to add them; the list is persisted and restored on next launch.
-- File manager previews stay lightweight; "Open" hands the path to the matching
-  Media surface through the Shell launch-file request.
-- The permanent dock is Settings / Files / Terminal / Media (`dock_order`). New
-  apps default to `dock:false`: they appear in the dock only while running and
-  are removed when closed.
 - The Shell dock now grows with the number of fixed apps, so five dock apps
   fit at 800×480 without overflow.
 
