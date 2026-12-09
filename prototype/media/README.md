@@ -9,6 +9,15 @@ The app has one manifest and one dock icon. Photos, music and video are three
 top-level tabs; the photo viewer and the player are separate surfaces inside
 the same app.
 
+## Dock policy
+
+Permanent dock items are **Settings, Files, Terminal and Media**. These are the
+apps people launch all the time.
+
+Everything developed later defaults to `"dock": false`. A non-pinned app still
+appears in the dock while it is running or backgrounded, then disappears when
+it is closed with the long-press `×`; it remains available from the desktop.
+
 ## Run
 
 Open [`index.html`](index.html) in a browser. The page needs its sibling
@@ -84,8 +93,10 @@ surface as an error in the player, not as a silent no-op.
 
 ## Production mapping
 
-- One `apps/media` app: `manifest.json` id `media`, entry `libmedia.so`, one
-  dock icon, permissions for the media roots and audio.
+- One `apps/media` app: `manifest.json` id `media`, entry `libmedia.so`,
+  `"dock": true` (permanent), permissions for the media roots and audio.
+  Future apps default to `"dock": false` and are only transiently visible in
+  the dock while running.
 - `Photos` tab uses the shared image service (`ldesk_image`) for thumbnails and
   previews; the full-screen viewer is a Media surface, not a Files surface.
 - `Music`/`Video` use the board's ffmpeg with Rockchip decoders

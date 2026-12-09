@@ -522,7 +522,7 @@
     sizeChip.textContent = `${T(state.size === "small" ? "size.small" : "size.default")} · ${dims}`;
     deviceName.textContent = `${T(state.size === "small" ? "size.small" : "size.default")} · ${T(landscape ? "size.landscape" : "size.portrait")}`;
     deviceSpec.textContent = dims;
-    metricLine.textContent = `${T(state.size === "small" ? "size.small" : "size.default")} · ${dims} · 一个 Media 应用 · 不常驻 dock`;
+    metricLine.textContent = `${T(state.size === "small" ? "size.small" : "size.default")} · ${dims} · 一个 Media 应用 · 常驻 dock`;
 
     renderHead();
     renderTabs();

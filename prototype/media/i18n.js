@@ -61,9 +61,9 @@
     "state.empty": "空",
     "state.loading": "加载中",
     "state.error": "错误",
-    "note.title": "一个 Media 应用",
+    "note.title": "一个 Media 应用，常驻 dock",
     "note.body":
-      "照片 / 音乐 / 视频共用一个 manifest、一个 dock 图标。文件管理器保留轻量预览，Open 时通过 shell launch-file 带 path + kind 进入对应 surface。",
+      "常驻 dock = Settings / Files / Terminal / Media；之后开发的应用默认 dock:false，运行时临时进 dock，关闭后消失。文件管理器保留轻量预览，Open 时通过 shell launch-file 带 path + kind 进入对应 surface。",
   };
 
   const en = {
@@ -125,9 +125,9 @@
     "state.empty": "Empty",
     "state.loading": "Loading",
     "state.error": "Error",
-    "note.title": "One Media app",
+    "note.title": "One Media app, pinned to the dock",
     "note.body":
-      "Photos, music and video share one manifest and one dock icon. Files keeps a lightweight preview and hands off through shell launch-file with path + kind.",
+      "Pinned dock = Settings / Files / Terminal / Media. Future apps default to dock:false: they appear in the dock only while running and disappear when closed. Files keeps a lightweight preview and hands off through shell launch-file with path + kind.",
   };
 
   window.MEDIA_I18N = { zh, en };
