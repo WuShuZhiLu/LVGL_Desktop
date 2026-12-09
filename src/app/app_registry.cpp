@@ -235,6 +235,7 @@ bool app_manifest_load(const std::string &dir, AppInfo &info)
         }
 
         parsed.dock = cJSON_IsTrue(cJSON_GetObjectItem(root, "dock"));
+        parsed.dock_order = json_int(cJSON_GetObjectItem(root, "dock_order"), 1000);
 
         parsed.min_width = json_int(cJSON_GetObjectItem(root, "min_width"), 0);
         parsed.min_height = json_int(cJSON_GetObjectItem(root, "min_height"), 0);

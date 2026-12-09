@@ -461,4 +461,3 @@ extern "C" ldesk_status_t ldesk_image_decode(const char *path,
     }
     return status;
 }
-

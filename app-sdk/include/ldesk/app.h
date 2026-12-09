@@ -52,6 +52,14 @@ void ldesk_app_request_close(void);
  */
 void ldesk_app_request_home(void);
 
+/**
+ * @brief  请求打开另一个应用并传入文件路径
+ * @note   app-host 会先挂起当前应用并回到 Shell,Shell 再启动目标应用并把
+ *         `LDESK_APP_FILE` 传给目标。当前 app-host 的 Shell 不支持该请求时
+ *         函数安全地不执行任何操作。
+ */
+void ldesk_app_open_file(const char *app_id, const char *path);
+
 #ifdef __cplusplus
 }
 #endif

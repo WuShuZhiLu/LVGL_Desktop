@@ -199,7 +199,7 @@ scp dist/ldesk-0.2.0-aarch64.tar <板机用户>@<BOARD_IP>:~/
 tar -xf ~/ldesk-0.2.0-aarch64.tar -C ~/
 cd ~/ldesk-0.2.0-aarch64
 ./install.sh          # 只安装包内新内容
-./clean.sh            # 清除之前版本的全部内容(应用数据保留);升级先 clean 再 install
+./clean.sh            # 只清理旧版本安装、新版本已不再提供的路径;升级先 clean 再 install
 ./uninstall.sh        # 卸载
 ```
 

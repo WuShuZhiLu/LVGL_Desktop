@@ -87,6 +87,7 @@ volatile sig_atomic_t g_running = 1;
 volatile sig_atomic_t g_close_requested = 0;
 volatile sig_atomic_t g_home_requested = 0;
 bool g_closing = false;
+uint32_t g_close_anim_start = 0;
 int g_exit_fd = -1;
 void *g_handle = nullptr;
 lv_obj_t *g_parent = nullptr;
@@ -195,6 +196,20 @@ void start_intro_animation(lv_obj_t *obj)
     lv_anim_start(&anim);
 }
 
+void start_close_animation(lv_obj_t *obj)
+{
+    if (obj == nullptr) return;
+    lv_anim_delete(obj, intro_anim_cb);
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, obj);
+    lv_anim_set_values(&anim, 255, 0);
+    lv_anim_set_duration(&anim, 140);
+    lv_anim_set_path_cb(&anim, lv_anim_path_ease_in);
+    lv_anim_set_exec_cb(&anim, intro_anim_cb);
+    lv_anim_start(&anim);
+}
+
 } /* namespace */
 
 namespace
@@ -222,6 +237,24 @@ bool read_byte(int fd, char &value)
     return got == 1;
 }
 
+bool write_all(int fd, const void *data, size_t size)
+{
+    if (fd < 0) return false;
+    const uint8_t *bytes = static_cast<const uint8_t *>(data);
+    size_t sent = 0;
+    while (sent < size)
+    {
+        ssize_t wrote;
+        do
+        {
+            wrote = send(fd, bytes + sent, size - sent, MSG_NOSIGNAL);
+        } while (wrote < 0 && errno == EINTR && g_running);
+        if (wrote <= 0) return false;
+        sent += (size_t)wrote;
+    }
+    return true;
+}
+
 } /* namespace */
 
 extern "C" void ldesk_app_request_close(void)
@@ -231,6 +264,31 @@ extern "C" void ldesk_app_request_close(void)
 
 extern "C" void ldesk_app_request_home(void)
 {
+    if (!g_closing) g_home_requested = 1;
+}
+
+extern "C" void ldesk_app_open_file(const char *app_id, const char *path)
+{
+    if (app_id == nullptr || path == nullptr || g_exit_fd < 0) return;
+    const size_t app_len = strlen(app_id);
+    const size_t path_len = strlen(path);
+    if (app_len == 0 || app_len > 255 || path_len > 4096) return;
+
+    uint8_t header[5] = {
+        'L',
+        (uint8_t)(app_len & 0xff),
+        (uint8_t)((app_len >> 8) & 0xff),
+        (uint8_t)(path_len & 0xff),
+        (uint8_t)((path_len >> 8) & 0xff),
+    };
+    if (!write_all(g_exit_fd, header, sizeof(header)) ||
+        !write_all(g_exit_fd, app_id, app_len) ||
+        !write_all(g_exit_fd, path, path_len))
+    {
+        return;
+    }
+    /* Let the current app hand the display back; the Shell will start the
+       target app with LDESK_APP_FILE after the R handoff. */
     if (!g_closing) g_home_requested = 1;
 }
 
@@ -311,11 +369,15 @@ int main()
             (int)lv_display_get_horizontal_resolution(disp),
             (int)lv_display_get_vertical_resolution(disp),
             (int)lv_display_get_rotation(disp));
-    if (getenv("LDESK_SHOW_FPS") != nullptr &&
-        strcmp(getenv("LDESK_SHOW_FPS"), "1") == 0)
+#if LV_USE_PERF_MONITOR
+    /* Same as the Shell: the overlay is auto-created, keep it hidden unless
+       LDESK_SHOW_FPS=1, otherwise every app paints it over its header. */
+    if (getenv("LDESK_SHOW_FPS") == nullptr ||
+        strcmp(getenv("LDESK_SHOW_FPS"), "1") != 0)
     {
-        lv_sysmon_show_performance(disp);
+        lv_sysmon_hide_performance(disp);
     }
+#endif
 
     ldesk::InputRouter router;
     const bool sim_mode = getenv("LDESK_APP_HOST_SIM") != nullptr;
@@ -366,6 +428,15 @@ int main()
     if (sim_mode)
     {
         LDESK_LOGD("app-host: intro animation done");
+        const char *open_app = getenv("LDESK_APP_HOST_SIM_OPEN_APP");
+        const char *open_file = getenv("LDESK_APP_HOST_SIM_OPEN_FILE");
+        const char *open_when = getenv("LDESK_APP_HOST_SIM_OPEN_WHEN");
+        if (open_app != nullptr && open_file != nullptr &&
+            (open_when == nullptr || strstr(so_path.c_str(), open_when) != nullptr))
+        {
+            LDESK_LOGI("app-host: sim open request %s (%s)", open_app, open_file);
+            ldesk_app_open_file(open_app, open_file);
+        }
     }
     const uint32_t sim_exit_ms = (uint32_t)env_int("LDESK_APP_HOST_SIM_EXIT_MS", 4000);
     const uint32_t sim_home_ms = (uint32_t)env_int("LDESK_APP_HOST_SIM_HOME_MS", 0);
@@ -374,6 +445,7 @@ int main()
     int sim_frame = 0;
     bool active = true;
     bool display_owned = true;
+    bool first_frame = true;
 
     while (g_running)
     {
@@ -431,8 +503,14 @@ int main()
         {
             g_closing = true;
             g_close_requested = 2;
+            g_close_anim_start = lv_tick_get();
+            start_close_animation(g_parent);
         }
-        if (g_close_requested == 2) break;
+        if (g_close_requested == 2 &&
+            lv_tick_elaps(g_close_anim_start) >= 150)
+        {
+            break;
+        }
 
         /* Host-only lifecycle check: let a scripted app-host go home after a
            short active period, then resume on the next G command. */
@@ -480,6 +558,11 @@ int main()
             LDESK_LOGD("app-host: frame %d begin", sim_frame);
         }
         const uint32_t wait_ms = lv_timer_handler();
+        if (first_frame)
+        {
+            first_frame = false;
+            LDESK_LOGI("app-host: first frame presented");
+        }
         if (sim_mode)
         {
             LDESK_LOGD("app-host: frame %d done (wait=%u)",
@@ -487,11 +570,10 @@ int main()
         }
         /* app-host owns the evdev fds; the Shell's poll loop is not running
            here. Without this call touch events are never moved from evdev into
-           the LVGL indev queue. */
+           the LVGL indev queue. A 0 ms wait means a timer is already due, so
+           do not add a fixed sleep after a slow frame. */
         if (!sim_mode)
         {
-            /* wait_ms == 0 means a timer is already due. Adding a fixed 5 ms
-               sleep after a slow frame turns one dropped frame into 25 ms. */
             const int timeout_ms = wait_ms > 1000 ? 1000 : (int)wait_ms;
             router.poll(timeout_ms);
         }

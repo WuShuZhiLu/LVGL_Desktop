@@ -45,6 +45,12 @@
 #define LV_FS_STDIO_LETTER       'S'
 #define LV_FS_STDIO_PATH         ""
 
+/* New app file pickers use LVGL's standard file explorer. */
+#define LV_USE_TABLE             1
+#define LV_USE_FILE_EXPLORER     1
+#define LV_FILE_EXPLORER_QUICK_ACCESS 0
+#define LV_FILE_EXPLORER_PATH_MAX_LEN 256
+
 /* 图片解码:LVGL "S:" 路径与服务层共用 libpng/libjpeg-turbo */
 #define LV_USE_LIBPNG           1
 #define LV_USE_LIBJPEG_TURBO    1

@@ -17,7 +17,8 @@ trap 'rm -rf "$STAGE"' EXIT
 for file in "$BUILD_DIR/ldesk" "$BUILD_DIR/ldesk-app-host" "$BUILD_DIR/ldesk-cast" \
             "$BUILD_DIR/apps/terminal/libterminal.so" \
             "$BUILD_DIR/apps/settings/libsettings.so" \
-            "$BUILD_DIR/apps/filemgr/libfilemgr.so"
+            "$BUILD_DIR/apps/filemgr/libfilemgr.so" \
+            "$BUILD_DIR/apps/media/libmedia.so"
 do
     if [[ ! -e "$file" ]]
     then
@@ -35,7 +36,7 @@ mkdir -p "$PKG/files/bin" \
          "$PKG/docs"
 
 cp "$BUILD_DIR/ldesk" "$BUILD_DIR/ldesk-app-host" "$BUILD_DIR/ldesk-cast" "$PKG/files/bin/"
-for app in terminal settings filemgr
+for app in terminal settings filemgr media
 do
     mkdir -p "$PKG/files/apps/$app"
     cp -r "$BUILD_DIR/apps/$app/." "$PKG/files/apps/$app/"

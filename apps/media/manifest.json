@@ -1,0 +1,21 @@
+{
+    "schema_version": 1,
+    "id": "media",
+    "name": "Media",
+    "version": "0.1.0",
+    "runtime_abi": 1,
+    "entry": "libmedia.so",
+    "icon": "resources/icons",
+    "icon_color": "#7b61ff",
+    "dock": true,
+    "permissions": [
+        "filesystem.read:/home",
+        "filesystem.read:/media",
+        "filesystem.read:/mnt",
+        "audio"
+    ],
+    "min_width": 320,
+    "min_height": 240,
+    "autostart": false,
+    "dock_order": 40
+}

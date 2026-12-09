@@ -14,6 +14,7 @@
 #include <ldesk/image.h>
 #include <ldesk/ui/image_view.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -24,6 +25,7 @@
 
 #include <dirent.h>
 #include <unistd.h>
+#include <vector>
 
 
 namespace ldesk
@@ -192,6 +194,25 @@ const lv_image_dsc_t *app_icon_image(const AppInfo &app, int size)
 }
 
 /**
+ * @brief  Common press feedback for launch/dock icons.
+ * @note   Animating bg_opa is a plain fill; scaling the button would create a
+ *         transform layer per icon.
+ */
+const lv_style_transition_dsc_t *icon_press_transition()
+{
+    static lv_style_transition_dsc_t transition;
+    static const lv_style_prop_t props[] = {LV_STYLE_BG_OPA, 0};
+    static bool ready = false;
+    if (!ready)
+    {
+        lv_style_transition_dsc_init(&transition, props,
+                                     lv_anim_path_ease_out, 80, 0, nullptr);
+        ready = true;
+    }
+    return &transition;
+}
+
+/**
  * @brief 创建应用图标:直接显示包内 PNG + 可选下方文字,不额外套纯色框
  * @param show_label  false for dock icons (icons only)
  */
@@ -217,6 +238,19 @@ lv_obj_t *make_app_icon(lv_obj_t *parent, const AppInfo &app, bool show_label = 
     lv_obj_set_style_pad_gap(btn, rail ? (int)((large ? 6 : 5) * g_shell.scale)
                                        : (int)(3 * g_shell.scale), 0);
     lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_radius(btn, (int)(10 * g_shell.scale), 0);
+    static const bool has_mouse = []() {
+        const char *value = getenv("LDESK_HAS_MOUSE");
+        return value != nullptr && strcmp(value, "1") == 0;
+    }();
+    if (has_mouse)
+    {
+        lv_obj_set_style_bg_color(btn, text_color(), LV_STATE_HOVERED);
+        lv_obj_set_style_bg_opa(btn, 14, LV_STATE_HOVERED);
+    }
+    lv_obj_set_style_bg_color(btn, text_color(), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(btn, 26, LV_STATE_PRESSED);
+    lv_obj_set_style_transition(btn, icon_press_transition(), 0);
     lv_obj_set_style_border_width(btn, 0, 0);
     lv_obj_set_style_shadow_width(btn, 0, 0);
     add_to_focus_group(btn);
@@ -383,6 +417,18 @@ void dock_show_bubble(const AppInfo &app, lv_obj_t *anchor)
     g_shell.dock_bubble_app = app.id;
     lv_obj_add_event_cb(bubble, dock_close_bubble_cb, LV_EVENT_CLICKED,
                         const_cast<AppInfo *>(&app));
+
+    /* Small pop-in so the long-press close affordance does not appear as a
+       hard cut. The bubble is tiny, so the opacity layer stays cheap. */
+    lv_obj_set_style_opa(bubble, LV_OPA_TRANSP, 0);
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, bubble);
+    lv_anim_set_values(&anim, 0, 255);
+    lv_anim_set_duration(&anim, 120);
+    lv_anim_set_path_cb(&anim, lv_anim_path_ease_out);
+    lv_anim_set_exec_cb(&anim, wallpaper_fade_cb);
+    lv_anim_start(&anim);
 }
 
 void dock_long_pressed(lv_event_t *e)
@@ -410,8 +456,8 @@ void refresh_desktop_cb(lv_timer_t *)
     dock_refresh();
 }
 
-/* Rebuilding the icon row and dock is visible right at the end of an app
-   handoff. Let the restored desktop paint first. */
+/* Rebuilding the icon row and dock takes long enough to be visible right at
+   the end of an app handoff. Let the restored desktop paint first. */
 void refresh_desktop_soon()
 {
     lv_timer_t *timer = lv_timer_create(refresh_desktop_cb, 30, nullptr);
@@ -446,6 +492,16 @@ void open_app(const std::string &id)
     {
         g_shell.mgr->launch(app->id);
     }
+
+    /* A foreground app can ask the Shell to open a file in another app.  The
+       request arrives on the app-host control socket before it backgrounds. */
+    std::string next_id;
+    std::string next_file;
+    while (g_shell.mgr->process_runtime().take_pending_launch(next_id, next_file))
+    {
+        g_shell.mgr->launch_with_file(next_id, next_file);
+    }
+
     refresh_desktop_soon();
 }
 
@@ -479,6 +535,25 @@ lv_obj_t *make_dock_button(lv_obj_t *parent, const AppInfo &app)
     return btn;
 }
 
+std::vector<const AppInfo *> ordered_apps()
+{
+    std::vector<const AppInfo *> apps;
+    if (g_shell.mgr == nullptr) return apps;
+    for (const AppInfo &info : g_shell.mgr->apps())
+    {
+        apps.push_back(&info);
+    }
+    std::sort(apps.begin(), apps.end(),
+              [](const AppInfo *a, const AppInfo *b)
+              {
+                  if (a->dock != b->dock) return a->dock;
+                  if (a->dock_order != b->dock_order)
+                      return a->dock_order < b->dock_order;
+                  return a->id < b->id;
+              });
+    return apps;
+}
+
 void desktop_refresh()
 {
     if (g_shell.icons == nullptr || g_shell.mgr == nullptr)
@@ -487,15 +562,15 @@ void desktop_refresh()
     }
     lv_obj_clean(g_shell.icons);
 
-    for (const AppInfo &info : g_shell.mgr->apps())
+    for (const AppInfo *info : ordered_apps())
     {
-        lv_obj_t *btn = make_app_icon(g_shell.icons, info, true, g_shell.desk);
+        lv_obj_t *btn = make_app_icon(g_shell.icons, *info, true, g_shell.desk);
         if (!g_shell.desk)
         {
             lv_obj_set_width(btn, (int)(88 * g_shell.scale));
         }
 
-        AppInfo *app = const_cast<AppInfo *>(&info);
+        AppInfo *app = const_cast<AppInfo *>(info);
         lv_obj_add_event_cb(btn, [](lv_event_t *e)
                             {
                                 auto *app = static_cast<AppInfo *>(lv_event_get_user_data(e));
@@ -513,15 +588,12 @@ void dock_refresh()
     dock_clear_bubble();
     lv_obj_clean(g_shell.dock);
 
-    /* dock 固定应用:由包 manifest 的 dock 字段决定 */
-    for (const AppInfo &info : g_shell.mgr->apps())
+    /* dock 固定应用:由包 manifest 的 dock 字段决定, dock_order 决定顺序 */
+    for (const AppInfo *info : ordered_apps())
     {
-        if (!info.dock)
-        {
-            continue;
-        }
-        lv_obj_t *btn = make_dock_button(g_shell.dock, info);
-        AppInfo *app = const_cast<AppInfo *>(&info);
+        if (!info->dock) continue;
+        lv_obj_t *btn = make_dock_button(g_shell.dock, *info);
+        AppInfo *app = const_cast<AppInfo *>(info);
         lv_obj_add_event_cb(btn, [](lv_event_t *e)
                             {
                                 auto *app = static_cast<AppInfo *>(lv_event_get_user_data(e));
@@ -530,15 +602,12 @@ void dock_refresh()
         lv_obj_add_event_cb(btn, dock_long_pressed, LV_EVENT_LONG_PRESSED, app);
     }
 
-    /* 运行中但不在 dock 固定栏的应用 */
-    for (const AppInfo &info : g_shell.mgr->apps())
+    /* 运行中但不在 dock 固定栏的应用:按 id 排序, 避免目录扫描顺序抖动 */
+    for (const AppInfo *info : ordered_apps())
     {
-        if (!info.running() || info.dock)
-        {
-            continue;
-        }
-        lv_obj_t *btn = make_dock_button(g_shell.dock, info);
-        AppInfo *app = const_cast<AppInfo *>(&info);
+        if (!info->running() || info->dock) continue;
+        lv_obj_t *btn = make_dock_button(g_shell.dock, *info);
+        AppInfo *app = const_cast<AppInfo *>(info);
         lv_obj_add_event_cb(btn, [](lv_event_t *e)
                             {
                                 auto *app = static_cast<AppInfo *>(lv_event_get_user_data(e));
@@ -1007,7 +1076,24 @@ lv_label_set_long_mode(g_shell.power_status, LV_LABEL_LONG_CLIP);
     /* 底部 dock */
     g_shell.dock = lv_obj_create(screen);
     lv_obj_clear_flag(g_shell.dock, LV_OBJ_FLAG_SCROLLABLE);
-    const int dock_w = w * dock_width_pct() / 100;
+    int dock_count = 0;
+    if (g_shell.mgr != nullptr)
+    {
+        for (const AppInfo &app : g_shell.mgr->apps())
+        {
+            if (app.dock) dock_count++;
+        }
+    }
+    const int dock_tile = (int)(Theme::tile * scale);
+    const int dock_gap = (int)(Theme::gap * scale);
+    const int dock_pad = (int)(8 * scale);
+    const int dock_needed = std::max(0, dock_count) * dock_tile +
+                            std::max(0, dock_count - 1) * dock_gap + dock_pad * 2;
+    int dock_w = w * dock_width_pct() / 100;
+    if (dock_needed > dock_w)
+    {
+        dock_w = std::min(w - (int)(16 * scale), dock_needed);
+    }
     lv_obj_set_size(g_shell.dock, dock_w, dock_h);
     lv_obj_set_pos(g_shell.dock, (w - dock_w) / 2, h - dock_h - 8);
     lv_obj_set_style_pad_all(g_shell.dock, (int)(8 * scale), 0);
@@ -1131,5 +1217,11 @@ extern "C" void ldesk_app_request_home(void)
     /* inprocess 运行时没有独立进程可挂起,退化为关闭;process 运行时由
        app-host 自己实现同名符号。 */
     lv_async_call(close_foreground_async, nullptr);
+}
+
+extern "C" void ldesk_app_open_file(const char *, const char *)
+{
+    /* inprocess 调试运行时没有跨应用启动通道;process 运行时由 app-host
+       把请求发给 Shell。 */
 }
 } /* namespace ldesk */

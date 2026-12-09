@@ -234,11 +234,16 @@ int main(int argc, char *argv[])
     {
         lv_display_set_dpi(disp, backend->dpi());
     }
-    if (getenv("LDESK_SHOW_FPS") != nullptr &&
-        strcmp(getenv("LDESK_SHOW_FPS"), "1") == 0)
+#if LV_USE_PERF_MONITOR
+    /* LVGL creates the performance overlay as soon as the display exists when
+       LV_USE_PERF_MONITOR is enabled. Keep it hidden unless explicitly asked
+       for; calling show again would create a second label. */
+    if (getenv("LDESK_SHOW_FPS") == nullptr ||
+        strcmp(getenv("LDESK_SHOW_FPS"), "1") != 0)
     {
-        lv_sysmon_show_performance(disp);
+        lv_sysmon_hide_performance(disp);
     }
+#endif
 
     /* 集中输入:在 Shell UI 创建前初始化,以便控件加入默认 focus group */
     InputRouter input;

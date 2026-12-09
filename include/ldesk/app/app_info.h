@@ -51,6 +51,7 @@ struct AppInfo
     std::string icon;                ///< 图标资源相对路径,可为空
     std::string icon_color;          ///< 图标颜色(如 #2e7d32),manifest 提供
     bool dock = false;               ///< 是否固定在 dock
+    int dock_order = 1000;           ///< 固定 dock 内的排序(小在前)
     uint32_t runtime_abi = 0;        ///< 应用期望的运行时 ABI 主版本
     std::vector<std::string> permissions; ///< 申请的权限名(默认全部拒绝)
     int min_width = 0;               ///< 应用可接受的最小逻辑宽度,0 表示不限

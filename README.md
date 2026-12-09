@@ -34,7 +34,7 @@ src/
   ipc/          Shell ↔ app-host 协议
   shell/        任务栏、启动器
 app-sdk/        应用 SDK(ABI 头文件)
-apps/           应用(Settings / Terminal / Files)
+apps/           应用(Settings / Terminal / Files / Images / Media)
 conf/           默认配置、设备/面板 profile
 docs/           设计文档
 tests/          纯逻辑单元测试
