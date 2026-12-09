@@ -176,8 +176,7 @@ void intro_anim_cb(void *var, int32_t value)
     lv_obj_set_style_opa(obj, (lv_opa_t)value, 0);
     /* A full-screen transform_scale forces LVGL to render the whole app into
        an offscreen layer and scale it back on the CPU (about 5x a normal
-       frame).  A tiny vertical settle plus the opacity fade keeps the intent
-       without that layer. */
+       frame). A tiny vertical settle keeps the intent without that layer. */
     lv_obj_set_style_translate_y(obj, 14 - 14 * value / 255, 0);
 }
 
@@ -370,6 +369,15 @@ int main()
             (int)lv_display_get_horizontal_resolution(disp),
             (int)lv_display_get_vertical_resolution(disp),
             (int)lv_display_get_rotation(disp));
+#if LV_USE_PERF_MONITOR
+    /* Same as the Shell: the overlay is auto-created, keep it hidden unless
+       LDESK_SHOW_FPS=1, otherwise every app paints it over its header. */
+    if (getenv("LDESK_SHOW_FPS") == nullptr ||
+        strcmp(getenv("LDESK_SHOW_FPS"), "1") != 0)
+    {
+        lv_sysmon_hide_performance(disp);
+    }
+#endif
 
     ldesk::InputRouter router;
     const bool sim_mode = getenv("LDESK_APP_HOST_SIM") != nullptr;
@@ -467,8 +475,9 @@ int main()
                 LDESK_LOGW("app-host: input resume failed, continuing");
             }
             backend->restore();
-            /* A bottom-swipe leaves the app root translated off-screen.
-               Put it back before the process becomes visible again. */
+            /* A bottom-swipe leaves the app root translated off-screen. Put it
+               back before the process becomes visible again. Avoid replaying
+               the intro animation: it adds ~180 ms to every app switch. */
             if (g_parent != nullptr)
             {
                 lv_obj_set_style_translate_x(g_parent, 0, 0);
@@ -476,7 +485,6 @@ int main()
                 lv_obj_set_style_x(g_parent, 0, 0);
                 lv_obj_set_style_y(g_parent, 0, 0);
                 lv_obj_update_layout(g_parent);
-                start_intro_animation(g_parent);
             }
             active = true;
             active_start = std::chrono::steady_clock::now();

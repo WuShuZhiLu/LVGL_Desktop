@@ -16,6 +16,10 @@ Format:
 
 ## Unreleased
 
+(none yet)
+
+## v0.2.0 - 2026-12-06
+
 ### Added
 
 - Settings → Display now has a screen-orientation selector (0°/90°/180°/270°).

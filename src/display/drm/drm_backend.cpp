@@ -17,8 +17,39 @@
 #include <algorithm>
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <unistd.h>
+
+#if defined(__has_include)
+#  if __has_include(<linux/dma-buf.h>)
+#    include <linux/dma-buf.h>
+#  else
+struct dma_buf_sync { uint64_t flags; };
+#    define DMA_BUF_SYNC_READ  (1U << 0)
+#    define DMA_BUF_SYNC_WRITE (2U << 0)
+#    define DMA_BUF_SYNC_START (0U << 2)
+#    define DMA_BUF_SYNC_END   (1U << 2)
+#    define DMA_BUF_BASE 'b'
+#    define DMA_BUF_IOCTL_SYNC _IOW(DMA_BUF_BASE, 0, struct dma_buf_sync)
+#  endif
+#  if __has_include(<linux/dma-heap.h>)
+#    include <linux/dma-heap.h>
+#  else
+struct dma_heap_allocation_data {
+    uint64_t len;
+    uint32_t fd;
+    uint32_t fd_flags;
+    uint64_t heap_flags;
+};
+#    define DMA_HEAP_IOC_MAGIC 'H'
+#    define DMA_HEAP_IOCTL_ALLOC _IOWR(DMA_HEAP_IOC_MAGIC, 0x0, \
+                                  struct dma_heap_allocation_data)
+#  endif
+#else
+#  include <linux/dma-buf.h>
+#  include <linux/dma-heap.h>
+#endif
 #include <utility>
 #include <vector>
 
@@ -40,6 +71,40 @@ uint64_t now_us()
     using namespace std::chrono;
     return (uint64_t)duration_cast<microseconds>(
                steady_clock::now().time_since_epoch()).count();
+}
+
+int dma_heap_alloc(size_t size)
+{
+    const int heap = open("/dev/dma_heap/system", O_RDWR | O_CLOEXEC);
+    if (heap < 0)
+    {
+        LDESK_LOGE("dma-buf: open /dev/dma_heap/system failed: %s",
+                   strerror(errno));
+        return -1;
+    }
+    struct dma_heap_allocation_data req = {};
+    req.len = size;
+    req.fd_flags = O_RDWR | O_CLOEXEC;
+    if (ioctl(heap, DMA_HEAP_IOCTL_ALLOC, &req) != 0)
+    {
+        LDESK_LOGE("dma-buf: DMA_HEAP_IOCTL_ALLOC(%zu) failed: %s", size,
+                   strerror(errno));
+        close(heap);
+        return -1;
+    }
+    close(heap);
+    return (int)req.fd;
+}
+
+void dma_sync_cpu_write_end(int fd)
+{
+    if (fd < 0) return;
+    struct dma_buf_sync sync = {};
+    sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE;
+    if (ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync) != 0)
+    {
+        LDESK_LOGW("dma-buf: sync end write failed: %s", strerror(errno));
+    }
 }
 
 /* Tile size for the 32-bit display rotation.  LVGL's generic fallback walks
@@ -195,6 +260,13 @@ bool DrmDisplayBackend::init(const ConfDisplay &conf)
         drm_fail("open /dev/dri/card0");
         return false;
     }
+    if (drmSetClientCap(m_fd, DRM_CLIENT_CAP_UNIVERSAL_PLANES, 1) != 0)
+    {
+        LDESK_LOGW("drm: universal planes unavailable: %s", strerror(errno));
+    }
+    const char *dma_mode = getenv("LDESK_DMA_BUF");
+    m_dma_buf = dma_mode != nullptr && strcmp(dma_mode, "on") == 0;
+    LDESK_LOGI("drm: buffers=%s", m_dma_buf ? "dma-buf" : "dumb");
     if (!select_connector(conf)) return false;
     if (!alloc_buffer(m_bufs[0]) || !alloc_buffer(m_bufs[1])) return false;
 
@@ -227,6 +299,22 @@ bool DrmDisplayBackend::init(const ConfDisplay &conf)
     m_front = 0;
     m_back = 1;
     init_cursor_plane();
+    const char *rga_mode = getenv("LDESK_RGA");
+    const bool rga_required = rga_mode != nullptr &&
+                              strcmp(rga_mode, "on") == 0;
+    if (rga_required)
+    {
+        if (!m_rga.init(rga_required))
+        {
+            LDESK_LOGE("drm: RGA required by config but initialization failed");
+            return false;
+        }
+        LDESK_LOGI("drm: RGA rotation/copy enabled");
+    }
+    else
+    {
+        LDESK_LOGI("drm: RGA disabled by config");
+    }
     const char *stats = getenv("LDESK_DRM_STATS");
     m_stats_enabled = stats != nullptr && strcmp(stats, "1") == 0;
     LDESK_LOGI("%s %ux%u@%uHz crtc=%u stride=%u dpi=%d rotation=%d double-buffer",
@@ -240,17 +328,36 @@ lv_display_t *DrmDisplayBackend::create_display()
 {
     if (m_bufs[m_back].map == nullptr) return nullptr;
 
-    const size_t draw_size = (size_t)m_width * m_height * 4;
-    m_draw_buf = malloc(draw_size);
-    if (m_draw_buf == nullptr)
+    m_draw_size = (size_t)m_width * m_height * 4U;
+    if (m_dma_buf)
     {
-        LDESK_LOGE("alloc lv draw buffer failed");
-        return nullptr;
+        m_draw_fd = dma_heap_alloc(m_draw_size);
+        if (m_draw_fd < 0) return nullptr;
+        m_draw_buf = mmap(nullptr, m_draw_size, PROT_READ | PROT_WRITE,
+                          MAP_SHARED, m_draw_fd, 0);
+        if (m_draw_buf == MAP_FAILED)
+        {
+            m_draw_buf = nullptr;
+            close(m_draw_fd);
+            m_draw_fd = -1;
+            LDESK_LOGE("mmap lv dma-buf draw failed");
+            return nullptr;
+        }
+        m_draw_dma = true;
+    }
+    else
+    {
+        m_draw_buf = malloc(m_draw_size);
+        if (m_draw_buf == nullptr)
+        {
+            LDESK_LOGE("alloc lv draw buffer failed");
+            return nullptr;
+        }
     }
 
     m_display = lv_display_create(m_width, m_height);
     lv_display_set_flush_cb(m_display, flush_cb);
-    lv_display_set_buffers(m_display, m_draw_buf, nullptr, draw_size,
+    lv_display_set_buffers(m_display, m_draw_buf, nullptr, m_draw_size,
                             LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_user_data(m_display, this);
 
@@ -275,9 +382,17 @@ void DrmDisplayBackend::deinit()
         close(m_fd);
         m_fd = -1;
     }
-    free(m_draw_buf);
-    free(m_rot_buf);
+    if (m_draw_buf != nullptr)
+    {
+        if (m_draw_dma) munmap(m_draw_buf, m_draw_size);
+        else free(m_draw_buf);
+    }
+    if (m_draw_fd >= 0) close(m_draw_fd);
+    m_draw_fd = -1;
+    m_draw_dma = false;
     m_draw_buf = nullptr;
+    m_draw_size = 0;
+    free(m_rot_buf);
     m_rot_buf = nullptr;
     m_rot_cap = 0;
     m_display = nullptr;
@@ -692,8 +807,7 @@ bool DrmDisplayBackend::select_connector(const ConfDisplay &conf)
     }
 
     drmModeModeInfo *mode = nullptr;
-    drmModeModeInfo *preferred = nullptr;
-    char modes[256] = {};
+    char modes[512] = {};
     for (int idx = 0; idx < chosen->count_modes; idx++)
     {
         drmModeModeInfo *item = &chosen->modes[idx];
@@ -706,17 +820,14 @@ bool DrmDisplayBackend::select_connector(const ConfDisplay &conf)
         {
             continue;
         }
-        if (mode == nullptr)
+        /* Prefer the highest refresh for the configured resolution instead
+           of blindly taking the first/preferred timing. */
+        if (mode == nullptr || item->vrefresh > mode->vrefresh)
         {
             mode = item;
         }
-        if (item->type & DRM_MODE_TYPE_PREFERRED)
-        {
-            preferred = item;
-            break;
-        }
     }
-    mode = (preferred != nullptr) ? preferred : mode;
+    LDESK_LOGI("drm: connector %s modes: %s", m_conn_name, modes);
     if (mode == nullptr)
     {
         LDESK_LOGE("connector %s has no mode %dx%d (available: %s)",
@@ -729,6 +840,8 @@ bool DrmDisplayBackend::select_connector(const ConfDisplay &conf)
     m_width = mode->hdisplay;
     m_height = mode->vdisplay;
     m_mode = *mode;
+    LDESK_LOGI("drm: selected mode %ux%u@%uHz", m_mode.hdisplay,
+               m_mode.vdisplay, m_mode.vrefresh);
 
     /* Prefer the panel size from config; fall back to EDID when absent. */
     if (conf.diagonal_in > 0.0f)
@@ -796,51 +909,90 @@ bool DrmDisplayBackend::select_connector(const ConfDisplay &conf)
 
 bool DrmDisplayBackend::alloc_buffer(Buffer &buf)
 {
-    drm_mode_create_dumb req = {};
-    req.width = m_width;
-    req.height = m_height;
-    req.bpp = 32;
-    if (drmIoctl(m_fd, DRM_IOCTL_MODE_CREATE_DUMB, &req) != 0)
+    const size_t bytes = (size_t)m_width * m_height * 4U;
+    if (m_dma_buf)
     {
-        drm_fail("create dumb buffer");
-        return false;
+        buf.dma = true;
+        buf.dma_fd = dma_heap_alloc(bytes);
+        if (buf.dma_fd < 0) return false;
+        buf.size = (uint32_t)bytes;
+        buf.pitch = (uint32_t)m_width * 4U;
+        buf.map = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED,
+                       buf.dma_fd, 0);
+        if (buf.map == MAP_FAILED)
+        {
+            buf.map = nullptr;
+            drm_fail("mmap dma-buf scanout");
+            destroy_buffer(buf);
+            return false;
+        }
+        if (drmPrimeFDToHandle(m_fd, buf.dma_fd, &buf.handle) != 0)
+        {
+            drm_fail("drmPrimeFDToHandle");
+            destroy_buffer(buf);
+            return false;
+        }
+        uint32_t handles[4] = { buf.handle, 0, 0, 0 };
+        uint32_t pitches[4] = { buf.pitch, 0, 0, 0 };
+        uint32_t offsets[4] = { 0, 0, 0, 0 };
+        if (drmModeAddFB2(m_fd, m_width, m_height, DRM_FORMAT_XRGB8888,
+                          handles, pitches, offsets, &buf.fb_id, 0) != 0)
+        {
+            drm_fail("add dma-buf framebuffer");
+            destroy_buffer(buf);
+            return false;
+        }
     }
-    buf.handle = req.handle;
-    buf.pitch = req.pitch;
-    buf.size = req.size;
+    else
+    {
+        drm_mode_create_dumb req = {};
+        req.width = m_width;
+        req.height = m_height;
+        req.bpp = 32;
+        if (drmIoctl(m_fd, DRM_IOCTL_MODE_CREATE_DUMB, &req) != 0)
+        {
+            drm_fail("create dumb buffer");
+            return false;
+        }
+        buf.handle = req.handle;
+        buf.pitch = req.pitch;
+        buf.size = req.size;
 
-    drm_mode_map_dumb map_req = {};
-    map_req.handle = buf.handle;
-    if (drmIoctl(m_fd, DRM_IOCTL_MODE_MAP_DUMB, &map_req) != 0)
-    {
-        drm_fail("map dumb buffer");
-        destroy_buffer(buf);
-        return false;
-    }
-    void *map = mmap(nullptr, buf.size, PROT_READ | PROT_WRITE,
-                     MAP_SHARED, m_fd, map_req.offset);
-    if (map == MAP_FAILED)
-    {
-        drm_fail("mmap framebuffer");
-        destroy_buffer(buf);
-        return false;
-    }
-    buf.map = map;
+        drm_mode_map_dumb map_req = {};
+        map_req.handle = buf.handle;
+        if (drmIoctl(m_fd, DRM_IOCTL_MODE_MAP_DUMB, &map_req) != 0)
+        {
+            drm_fail("map dumb buffer");
+            destroy_buffer(buf);
+            return false;
+        }
+        void *map = mmap(nullptr, buf.size, PROT_READ | PROT_WRITE,
+                         MAP_SHARED, m_fd, map_req.offset);
+        if (map == MAP_FAILED)
+        {
+            drm_fail("mmap framebuffer");
+            destroy_buffer(buf);
+            return false;
+        }
+        buf.map = map;
 
-    uint32_t handles[4] = { buf.handle, 0, 0, 0 };
-    uint32_t pitches[4] = { buf.pitch, 0, 0, 0 };
-    uint32_t offsets[4] = { 0, 0, 0, 0 };
-    if (drmModeAddFB2(m_fd, m_width, m_height, DRM_FORMAT_XRGB8888,
-                      handles, pitches, offsets, &buf.fb_id, 0) != 0)
-    {
-        drm_fail("add framebuffer");
-        destroy_buffer(buf);
-        return false;
+        uint32_t handles[4] = { buf.handle, 0, 0, 0 };
+        uint32_t pitches[4] = { buf.pitch, 0, 0, 0 };
+        uint32_t offsets[4] = { 0, 0, 0, 0 };
+        if (drmModeAddFB2(m_fd, m_width, m_height, DRM_FORMAT_XRGB8888,
+                          handles, pitches, offsets, &buf.fb_id, 0) != 0)
+        {
+            drm_fail("add framebuffer");
+            destroy_buffer(buf);
+            return false;
+        }
     }
+
     /* Avoid a pure-black first frame during boot; the Shell paints over it. */
     uint32_t *pixels = static_cast<uint32_t *>(buf.map);
     const size_t count = buf.size / 4;
     for (size_t i = 0; i < count; i++) pixels[i] = 0x000b0d10U;
+    if (buf.dma) dma_sync_cpu_write_end(buf.dma_fd);
     return true;
 }
 
@@ -852,7 +1004,12 @@ void DrmDisplayBackend::destroy_buffer(Buffer &buf)
         buf.map = nullptr;
     }
     if (m_fd >= 0 && buf.fb_id != 0) drmModeRmFB(m_fd, buf.fb_id);
-    if (m_fd >= 0 && buf.handle != 0)
+    if (buf.dma)
+    {
+        if (m_fd >= 0 && buf.handle != 0) drmCloseBufferHandle(m_fd, buf.handle);
+        if (buf.dma_fd >= 0) close(buf.dma_fd);
+    }
+    else if (m_fd >= 0 && buf.handle != 0)
     {
         drm_mode_destroy_dumb req = {};
         req.handle = buf.handle;
@@ -1014,16 +1171,18 @@ void DrmDisplayBackend::present()
             const double present_ms = (double)m_stats_present_us /
                                       (1000.0 * m_stats_frames);
             LDESK_LOGI("drm: stats fps=%.1f frame=%.2fms flush=%.2fms/%llu "
-                       "present=%.2fms flip=%d",
+                       "present=%.2fms flip=%d rga=%llu",
                        fps, frame_ms, flush_ms,
                        (unsigned long long)m_stats_flush_calls, present_ms,
-                       m_page_flip ? 1 : 0);
+                       m_page_flip ? 1 : 0,
+                       (unsigned long long)m_stats_rga_calls);
             m_stats_frames = 0;
             m_stats_interval_ms = 0;
             m_stats_last_present_ms = 0;
             m_stats_flush_us = 0;
             m_stats_flush_calls = 0;
             m_stats_present_us = 0;
+            m_stats_rga_calls = 0;
         }
     }
 }
@@ -1038,6 +1197,12 @@ void DrmDisplayBackend::flush_cb(lv_display_t *disp, const lv_area_t *area,
 void DrmDisplayBackend::flush(lv_display_t *disp, const lv_area_t *area,
                               uint8_t *px_map)
 {
+    if (!m_frame_started && m_draw_dma && m_rga.available())
+    {
+        /* LVGL has finished writing this frame through the CPU mmap. */
+        dma_sync_cpu_write_end(m_draw_fd);
+    }
+
     if (!m_frame_started)
     {
         /* 等上一帧 flip 完成,再把上一帧的脏区域从 front 同步到 back。
@@ -1050,6 +1215,7 @@ void DrmDisplayBackend::flush(lv_display_t *disp, const lv_area_t *area,
         }
         const Buffer &front = m_bufs[m_front];
         Buffer &back = m_bufs[m_back];
+        bool copied_damage = false;
         if (m_damage_valid)
         {
             int32_t x1 = std::max<int32_t>(m_damage.x1, 0);
@@ -1067,8 +1233,10 @@ void DrmDisplayBackend::flush(lv_display_t *disp, const lv_area_t *area,
                                (size_t)y * front.pitch + (size_t)x1 * 4U,
                            row_bytes);
                 }
+                copied_damage = true;
             }
         }
+        if (copied_damage && back.dma) dma_sync_cpu_write_end(back.dma_fd);
         m_damage_valid = false;
         m_frame_started = true;
     }
@@ -1089,7 +1257,11 @@ void DrmDisplayBackend::flush(lv_display_t *disp, const lv_area_t *area,
     }
 
     const Buffer &buf = m_bufs[m_back];
+    const bool draw_fd_source = m_draw_dma && buf.dma &&
+                                px_map == m_draw_buf &&
+                                src_stride == (uint32_t)w * 4U;
     bool written = false;
+    bool cpu_wrote = false;
     if (rot != LV_DISPLAY_ROTATION_0)
     {
         /* Rotate straight into the back buffer: the old path rotated into a
@@ -1101,9 +1273,28 @@ void DrmDisplayBackend::flush(lv_display_t *disp, const lv_area_t *area,
             uint8_t *dst = static_cast<uint8_t *>(buf.map) +
                            (size_t)area->y1 * buf.pitch +
                            (size_t)area->x1 * 4U;
-            written = rotate32_tiled(px_map, dst, w, h,
-                                     (int32_t)src_stride, (int32_t)buf.pitch,
-                                     rot);
+            if (m_rga.available())
+            {
+                if (draw_fd_source)
+                    written = m_rga.rotate_fd(m_draw_fd, w, h, (int)src_stride,
+                                              buf.dma_fd, (int)buf.pitch,
+                                              (int)rot);
+                else if (buf.dma)
+                    written = m_rga.rotate_to_fd(px_map, w, h, (int)src_stride,
+                                                 buf.dma_fd, (int)buf.pitch,
+                                                 (int)rot);
+                else
+                    written = m_rga.rotate(px_map, w, h, (int)src_stride, dst,
+                                           (int)buf.pitch, (int)rot);
+                if (written) m_stats_rga_calls++;
+            }
+            if (!written)
+            {
+                written = rotate32_tiled(px_map, dst, w, h,
+                                         (int32_t)src_stride,
+                                         (int32_t)buf.pitch, rot);
+                if (written) cpu_wrote = true;
+            }
         }
         if (!written)
         {
@@ -1130,6 +1321,23 @@ void DrmDisplayBackend::flush(lv_display_t *disp, const lv_area_t *area,
         }
     }
 
+    if (!written && px == 4 && m_rga.available())
+    {
+        uint8_t *dst = static_cast<uint8_t *>(buf.map) +
+                       (size_t)area->y1 * buf.pitch +
+                       (size_t)area->x1 * 4U;
+        if (draw_fd_source)
+            written = m_rga.copy_fd(m_draw_fd, w, h, (int)src_stride,
+                                    buf.dma_fd, (int)buf.pitch);
+        else if (buf.dma)
+            written = m_rga.copy_to_fd(px_map, w, h, (int)src_stride,
+                                       buf.dma_fd, (int)buf.pitch);
+        else
+            written = m_rga.copy(px_map, w, h, (int)src_stride, dst,
+                                 (int)buf.pitch);
+        if (written) m_stats_rga_calls++;
+    }
+
     if (!written)
     {
         const uint32_t row_bytes = (uint32_t)w * px;
@@ -1140,7 +1348,10 @@ void DrmDisplayBackend::flush(lv_display_t *disp, const lv_area_t *area,
                            (uint32_t)area->x1 * px;
             memcpy(dst, px_map + (uint32_t)row * row_bytes, row_bytes);
         }
+        cpu_wrote = true;
     }
+
+    if (cpu_wrote && buf.dma) dma_sync_cpu_write_end(buf.dma_fd);
 
     if (!m_damage_valid)
     {

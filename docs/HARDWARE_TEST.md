@@ -122,8 +122,40 @@ device = /sys/class/backlight/<板机实际节点>
 - **操作**: 重命名、删除需二次确认；删除后列表与预览同步；刷新不丢当前位置。
 - **Root**: 抽屉底部开启需确认，顶部出现 ROOT；关闭后若当前不在用户目录，
   应回到 `/home`，不留下 root 路径的 history。
-- **输入后端**: 日志应出现 `input: libinput loaded (libinput.so.10)` 和
+- **输入后端**: 日志应出现 `input: libinput loaded (bundled ...)`
+  或 `input: libinput loaded (system libinput.so.10)`，以及
   `input: libinput ready`。失败时看上一条 `dlopen/dlerror` 或 `no usable devices`。
+- **加速器配置**: `[accel]` 里所有项都是 `on|off`；`on` 必须成功，失败会
+  以 ERROR 退出，不会静默降级。CPU-only 板子全部写 `off`。
+- **DMA-BUF**: `dma_buf=on` 时日志应出现 `drm: buffers=dma-buf`；绘制和扫描
+  缓冲都用 dma-buf，RGA 走 fd → fd。`/dev/dma_heap/system` 缺失或 prime 失败
+  会以 ERROR 退出。可用 `LDESK_DRM_STATS=1` 对比 `dma_buf=on/off` 的 `flush`
+  和 CPU。
+- **RGA YUV**: `rga=on` + `mpp=on` 时 MPP 帧应走 RGA NV12/NV21/I420 → BGRA；
+  `rga=off` 才走 CPU 转换。
+- **图片耗时**: `LDESK_IMAGE_STATS=1` 时日志出现 `image: mpp ...ms` 或
+  `image: cpu ...ms`，用于对比 MPP/CPU 解码。
+- **FPS 叠加**: `LDESK_SHOW_FPS=1` 时屏幕右上角显示 LVGL FPS/CPU；
+  `LDESK_DRM_STATS=1` 则每 120 帧输出实际 page flip FPS。
+- **显示模式**: 启动日志会列出 connector 的全部 modes，并输出
+  `drm: selected mode 480x800@...Hz`。如果 60Hz 存在就会被选中。
+- **鼠标图层**: 用 `modetest -p` 查看 plane 的 `type` 属性；`Cursor` 是硬件
+  光标层，`Overlay` 可尝试 `LDESK_HW_CURSOR=overlay`。没有 Cursor 层时
+  ldesk 会回退 LVGL 软件光标。
+- **MPP 单测**: 先单独跑
+  `ldesk --check-mpp`；通过返回 0，失败返回 1 并打印 `mpp:` 的 ERROR 原因。
+- **视频硬解**: 板机确认
+  `ffmpeg -hide_banner -decoders | grep -E 'h264_rkmpp|hevc_rkmpp'`；
+  播放器后续按结果选择 rkmpp，不自己写解复用。
+- **MPP**: `mpp=on` 时启动应出现 `mpp: loaded (...)` 和
+  `mpp: JPEG decoder probe passed`；缺库/无 `/dev/mpp_service` 会直接退出。
+- **RGA 单测**: 先单独跑
+  `ldesk --check-rga`；通过返回 0，失败返回 1 并打印 `rga:` 的 ERROR 原因。
+- **RGA**: `[accel] rga=on` 时日志应出现
+  `rga: loaded (... self-test passed ...)` 和 `drm: RGA rotation/copy enabled`。
+  如果出现 `rga: self-test failed`、`rga: not available` 或
+  `RGA required by config but initialization failed`，`ldesk` 会直接退出，
+  不会回退 CPU。`LDESK_DRM_STATS=1` 的 `rga=` 计数应随大块滚动/旋转增长。
 - **libinput quirks**: 安装后 `/usr/share/libinput` 应有 39 个 `*.quirks`；
   启动日志不应再出现 `failed to find data files`。
 - **触摸抬起**: 松手不应打印 `Invalid event type LIBINPUT_EVENT_TOUCH_UP`，

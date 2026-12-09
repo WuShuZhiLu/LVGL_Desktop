@@ -175,6 +175,13 @@ int main(int argc, char **argv)
     g_frame.assign((size_t)g_width * g_height * 4, 0);
     std::vector<uint8_t> draw_buf((size_t)g_width * g_height * 4);
     lv_display_t *disp = lv_display_create(g_width, g_height);
+#if LV_USE_PERF_MONITOR
+    if (getenv("LDESK_SHOW_FPS") == nullptr ||
+        strcmp(getenv("LDESK_SHOW_FPS"), "1") != 0)
+    {
+        lv_sysmon_hide_performance(disp);
+    }
+#endif
     lv_display_set_color_format(disp, LV_COLOR_FORMAT_ARGB8888);
     lv_display_set_flush_cb(disp, flush_cb);
     lv_display_set_buffers(disp, draw_buf.data(), nullptr, draw_buf.size(),

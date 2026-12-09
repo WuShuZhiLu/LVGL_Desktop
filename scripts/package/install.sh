@@ -43,7 +43,21 @@ fi
 if [ -d "$PKG_FILES/opt/ldesk/lib" ]
 then
     mkdir -p "$REMOTE_LIB"
+    # Remove stale device libs from older ldesk packages. The board image owns
+    # RGA/MPP; the product lib dir is for our bundled third-party runtime.
+    rm -f "$REMOTE_LIB"/librga.so* "$REMOTE_LIB"/librockchip_mpp.so* \
+          "$REMOTE_LIB"/librockchip_vpu.so*
     cp -a "$PKG_FILES/opt/ldesk/lib/." "$REMOTE_LIB/"
+fi
+
+# Make /opt/ldesk/lib part of the system loader search path. The loader checks
+# this before its normal system dirs; missing libs still fall through to the
+# board image.
+if command -v ldconfig >/dev/null 2>&1
+then
+    mkdir -p /etc/ld.so.conf.d
+    printf '%s\n' "$REMOTE_LIB" > /etc/ld.so.conf.d/ldesk.conf
+    ldconfig
 fi
 # libinput 1.20 硬编码 /usr/share/libinput;没有 quirks 会报 data files 缺失。
 # .ldesk-quirks 标记本目录下的 quirk 文件由本产品安装。

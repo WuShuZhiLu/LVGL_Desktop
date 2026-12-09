@@ -41,9 +41,11 @@ static const char *kValid =
     "touch_invert_x = off\n"
     "touch_invert_y = off\n"
     "[accel]\n"
-    "rga = auto\n"
+    "rga = on\n"
+    "dma_buf = on\n"
+    "mpp = on\n"
     "dma2d = off\n"
-    "drm_plane = auto\n"
+    "drm_plane = off\n"
     "gpu = off\n"
     "[apps]\n"
     "dir = /opt/ldesk/apps\n"
@@ -77,6 +79,9 @@ int main()
         CHECK(conf.display.rotation == 0);
         CHECK(conf.apps.runtime == "process");
         CHECK(conf.apps.restart == "restart");
+        CHECK(conf.accel.rga == "on");
+        CHECK(conf.accel.dma_buf == "on");
+        CHECK(conf.accel.mpp == "on");
     }
 
     /* 非法 backend 必须失败 */
@@ -106,7 +111,7 @@ int main()
     {
         Conf conf;
         std::string bad = kValid;
-        bad.replace(bad.find("rga = auto"), 10, "rga = maybe");
+        bad.replace(bad.find("rga = on"), 8, "rga = maybe");
         CHECK(load_text(bad.c_str(), conf) != 0);
     }
 

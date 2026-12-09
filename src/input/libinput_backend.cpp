@@ -122,71 +122,81 @@ LibinputInputBackend::~LibinputInputBackend()
     deinit();
 }
 
+namespace
+{
+
+LibinputApi *make_api(void *handle)
+{
+    auto *api = new LibinputApi();
+    api->handle = handle;
+    bool ok = true;
+    ok &= load_symbol(handle, api->path_create_context, "libinput_path_create_context");
+    ok &= load_symbol(handle, api->path_add_device, "libinput_path_add_device");
+    ok &= load_symbol(handle, api->unref, "libinput_unref");
+    ok &= load_symbol(handle, api->get_fd, "libinput_get_fd");
+    ok &= load_symbol(handle, api->dispatch, "libinput_dispatch");
+    ok &= load_symbol(handle, api->get_event, "libinput_get_event");
+    ok &= load_symbol(handle, api->event_destroy, "libinput_event_destroy");
+    ok &= load_symbol(handle, api->event_get_type, "libinput_event_get_type");
+    ok &= load_symbol(handle, api->event_get_device, "libinput_event_get_device");
+    ok &= load_symbol(handle, api->device_has_capability, "libinput_device_has_capability");
+    load_symbol(handle, api->device_get_sysname, "libinput_device_get_sysname");
+    ok &= load_symbol(handle, api->event_get_touch, "libinput_event_get_touch_event");
+    ok &= load_symbol(handle, api->touch_seat_slot, "libinput_event_touch_get_seat_slot");
+    ok &= load_symbol(handle, api->touch_x, "libinput_event_touch_get_x_transformed");
+    ok &= load_symbol(handle, api->touch_y, "libinput_event_touch_get_y_transformed");
+    ok &= load_symbol(handle, api->event_get_pointer, "libinput_event_get_pointer_event");
+    ok &= load_symbol(handle, api->pointer_dx, "libinput_event_pointer_get_dx");
+    ok &= load_symbol(handle, api->pointer_dy, "libinput_event_pointer_get_dy");
+    ok &= load_symbol(handle, api->pointer_abs_x, "libinput_event_pointer_get_absolute_x");
+    ok &= load_symbol(handle, api->pointer_abs_y, "libinput_event_pointer_get_absolute_y");
+    ok &= load_symbol(handle, api->pointer_button, "libinput_event_pointer_get_button");
+    ok &= load_symbol(handle, api->pointer_button_state, "libinput_event_pointer_get_button_state");
+    ok &= load_symbol(handle, api->pointer_has_axis, "libinput_event_pointer_has_axis");
+    ok &= load_symbol(handle, api->pointer_axis_value, "libinput_event_pointer_get_axis_value");
+    ok &= load_symbol(handle, api->event_get_keyboard, "libinput_event_get_keyboard_event");
+    ok &= load_symbol(handle, api->keyboard_key, "libinput_event_keyboard_get_key");
+    ok &= load_symbol(handle, api->keyboard_state, "libinput_event_keyboard_get_key_state");
+    if (!ok)
+    {
+        delete api;
+        return nullptr;
+    }
+    return api;
+}
+
+LibinputApi *try_load(const char *name)
+{
+    void *handle = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+    if (handle == nullptr)
+    {
+        const char *reason = dlerror();
+        LDESK_LOGW("input: dlopen %s failed: %s", name,
+                   reason != nullptr ? reason : "unknown");
+        return nullptr;
+    }
+    LibinputApi *api = make_api(handle);
+    if (api == nullptr) dlclose(handle);
+    return api;
+}
+
+} /* namespace */
+
 bool LibinputInputBackend::load_api()
 {
-    /* Preload the private runtime shipped under /opt/ldesk/lib first; the
-       system libinput (if any) is still tried as a fallback. */
-    const char *base = "/opt/ldesk/lib/";
-    const char *preload[] = {"libmtdev.so.1", "libgudev-1.0.so.0", "libwacom.so.9"};
-    for (const char *name : preload)
-    {
-        const std::string path = std::string(base) + name;
-        dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL | RTLD_NODELETE);
-    }
-
-    const char *names[] = {"/opt/ldesk/lib/libinput.so.10", "libinput.so.10",
-                           "libinput.so.1", "libinput.so"};
+    /* The loader searches /opt/ldesk/lib (ld.so.conf) and then the system
+       paths. No per-library path policy in the code. */
+    const char *names[] = {"libinput.so.10", "libinput.so.1", "libinput.so"};
     for (const char *name : names)
     {
-        void *handle = dlopen(name, RTLD_NOW | RTLD_LOCAL);
-        if (handle == nullptr)
+        if (LibinputApi *api = try_load(name))
         {
-            const char *reason = dlerror();
-            LDESK_LOGW("input: dlopen %s failed: %s", name,
-                       reason != nullptr ? reason : "unknown");
-            continue;
+            m_api = api;
+            LDESK_LOGI("input: libinput loaded (%s)", name);
+            return true;
         }
-
-        auto *api = new LibinputApi();
-        api->handle = handle;
-        bool ok = true;
-        ok &= load_symbol(handle, api->path_create_context, "libinput_path_create_context");
-        ok &= load_symbol(handle, api->path_add_device, "libinput_path_add_device");
-        ok &= load_symbol(handle, api->unref, "libinput_unref");
-        ok &= load_symbol(handle, api->get_fd, "libinput_get_fd");
-        ok &= load_symbol(handle, api->dispatch, "libinput_dispatch");
-        ok &= load_symbol(handle, api->get_event, "libinput_get_event");
-        ok &= load_symbol(handle, api->event_destroy, "libinput_event_destroy");
-        ok &= load_symbol(handle, api->event_get_type, "libinput_event_get_type");
-        ok &= load_symbol(handle, api->event_get_device, "libinput_event_get_device");
-        ok &= load_symbol(handle, api->device_has_capability, "libinput_device_has_capability");
-        load_symbol(handle, api->device_get_sysname, "libinput_device_get_sysname");
-        ok &= load_symbol(handle, api->event_get_touch, "libinput_event_get_touch_event");
-        ok &= load_symbol(handle, api->touch_seat_slot, "libinput_event_touch_get_seat_slot");
-        ok &= load_symbol(handle, api->touch_x, "libinput_event_touch_get_x_transformed");
-        ok &= load_symbol(handle, api->touch_y, "libinput_event_touch_get_y_transformed");
-        ok &= load_symbol(handle, api->event_get_pointer, "libinput_event_get_pointer_event");
-        ok &= load_symbol(handle, api->pointer_dx, "libinput_event_pointer_get_dx");
-        ok &= load_symbol(handle, api->pointer_dy, "libinput_event_pointer_get_dy");
-        ok &= load_symbol(handle, api->pointer_abs_x, "libinput_event_pointer_get_absolute_x");
-        ok &= load_symbol(handle, api->pointer_abs_y, "libinput_event_pointer_get_absolute_y");
-        ok &= load_symbol(handle, api->pointer_button, "libinput_event_pointer_get_button");
-        ok &= load_symbol(handle, api->pointer_button_state, "libinput_event_pointer_get_button_state");
-        ok &= load_symbol(handle, api->pointer_has_axis, "libinput_event_pointer_has_axis");
-        ok &= load_symbol(handle, api->pointer_axis_value, "libinput_event_pointer_get_axis_value");
-        ok &= load_symbol(handle, api->event_get_keyboard, "libinput_event_get_keyboard_event");
-        ok &= load_symbol(handle, api->keyboard_key, "libinput_event_keyboard_get_key");
-        ok &= load_symbol(handle, api->keyboard_state, "libinput_event_keyboard_get_key_state");
-        if (!ok)
-        {
-            dlclose(handle);
-            delete api;
-            continue;
-        }
-        m_api = api;
-        LDESK_LOGI("input: libinput loaded (%s)", name);
-        return true;
     }
+
     LDESK_LOGW("input: libinput not available");
     return false;
 }

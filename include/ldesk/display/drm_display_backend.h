@@ -7,6 +7,7 @@
 #define LDESK_DISPLAY_DRM_BACKEND_H
 
 #include <ldesk/display/display_backend.h>
+#include <ldesk/accel/rga_blitter.h>
 
 #include <cstdint>
 #include <mutex>
@@ -50,6 +51,8 @@ private:
         uint32_t pitch = 0;
         uint32_t size = 0;
         void *map = nullptr;
+        int dma_fd = -1;
+        bool dma = false;
     };
 
     bool select_connector(const ConfDisplay &conf);
@@ -86,6 +89,7 @@ private:
     uint64_t m_stats_flush_us = 0;
     uint64_t m_stats_flush_calls = 0;
     uint64_t m_stats_present_us = 0;
+    uint64_t m_stats_rga_calls = 0;
     uint32_t m_stats_frames = 0;
 
     int m_width = 0;
@@ -96,10 +100,15 @@ private:
     drmModeModeInfo m_mode = {};
     drmEventContext m_event_ctx = {};
 
+    RgaBlitter m_rga;
     lv_display_t *m_display = nullptr;
     void *m_draw_buf = nullptr;
+    size_t m_draw_size = 0;
+    int m_draw_fd = -1;
+    bool m_draw_dma = false;
     void *m_rot_buf = nullptr;
     size_t m_rot_cap = 0;
+    bool m_dma_buf = false;
 
     /* Hardware cursor: a dedicated ARGB plane moved without a page flip. */
     std::mutex m_cursor_mutex;
