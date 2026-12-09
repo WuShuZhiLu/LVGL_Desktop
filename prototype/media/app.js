@@ -8,6 +8,7 @@
   const device = document.getElementById("device");
   const content = document.getElementById("content");
   const tabs = document.getElementById("tabs");
+  const sidebar = document.getElementById("sidebar");
   const appTitle = document.getElementById("appTitle");
   const appSub = document.getElementById("appSub");
   const headMeta = document.getElementById("headMeta");
@@ -50,7 +51,10 @@
     tab: "photos",
     view: "library",
     status: "normal",
+    size: "small",
     orientation: "landscape",
+    mouse: 0,
+    keyboard: 0,
     photoIndex: 0,
     musicIndex: 0,
     videoIndex: 0,
@@ -267,6 +271,23 @@
     });
   }
 
+  function renderSidebar() {
+    if (state.size !== "default") {
+      sidebar.innerHTML = "";
+      return;
+    }
+    const tabsList = ["photos", "music", "video"];
+    sidebar.innerHTML = `
+      <span class="side-label">${esc(T("sidebar.label"))}</span>
+      ${tabsList.map((tab) => `
+        <button type="button" class="side-item${state.tab === tab ? " is-on" : ""}"
+                data-tab="${tab}">
+          ${icon(tab)}
+          <span>${esc(T(`tab.${tab}`))}</span>
+          <span class="count">${counts[tab]}</span>
+        </button>`).join("")}`;
+  }
+
   function sectionHead(titleKey, tab) {
     return `
       <div class="section-head">
@@ -349,7 +370,7 @@
                style="--tone:${photo.tone};--tone2:${photo.tone2};--zoom:${state.zoom}">
           </div>
         </div>
-        <div class="viewer-hint">${esc(T("viewer.hint"))}</div>
+        <div class="viewer-hint">${esc(T(state.keyboard ? "viewer.hint.keyboard" : "viewer.hint.touch"))}</div>
         <div class="viewer-controls">
           <button type="button" class="icon-btn" data-action="photo-prev" aria-label="${esc(T("player.prev"))}">${icon("prev")}</button>
           <button type="button" class="icon-btn" data-action="zoom-out" aria-label="${esc(T("player.zoomOut"))}">${icon("zoomOut")}</button>
@@ -386,6 +407,7 @@
           <div class="progress" style="--progress:${Math.round(progress * 100)}%"><span></span></div>
           <div class="time-row"><span>${esc(track.elapsed)}</span><span>${esc(track.duration)}</span></div>
           ${transport("audio")}
+          ${state.keyboard ? `<p class="key-hint">${esc(T("player.hint.keyboard"))}</p>` : ""}
         </div>
       </section>`;
   }
@@ -403,6 +425,7 @@
           <div class="progress" style="--progress:${Math.round(state.videoProgress * 100)}%"><span></span></div>
           <div class="time-row"><span>0:09</span><span>${esc(video.duration)}</span></div>
           ${transport("video")}
+          ${state.keyboard ? `<p class="key-hint">${esc(T("player.hint.keyboard"))}</p>` : ""}
         </div>
       </section>`;
   }
@@ -473,7 +496,7 @@
       const control = group.dataset.control;
       const value = control === "state" ? state.status : state[control];
       group.querySelectorAll("button[data-value]").forEach((button) => {
-        button.classList.toggle("is-on", button.dataset.value === value);
+        button.classList.toggle("is-on", button.dataset.value === String(value));
       });
     });
   }
@@ -484,17 +507,26 @@
     screen.dataset.tab = state.tab;
     screen.dataset.view = state.view;
     screen.dataset.state = state.status;
+    screen.dataset.size = state.size;
     screen.dataset.orientation = state.orientation;
+    screen.dataset.mouse = String(state.mouse);
+    screen.dataset.keyboard = String(state.keyboard);
+    device.dataset.size = state.size;
     device.dataset.orientation = state.orientation;
     document.documentElement.lang = state.lang === "zh" ? "zh-CN" : "en";
 
     const landscape = state.orientation === "landscape";
-    sizeChip.textContent = landscape ? "800 × 480" : "480 × 800";
-    deviceName.textContent = T(landscape ? "size.landscape" : "size.portrait");
-    deviceSpec.textContent = landscape ? "800 × 480" : "480 × 800";
+    const dims = state.size === "small"
+      ? (landscape ? "800 × 480" : "480 × 800")
+      : (landscape ? "800 × 600" : "600 × 800");
+    sizeChip.textContent = `${T(state.size === "small" ? "size.small" : "size.default")} · ${dims}`;
+    deviceName.textContent = `${T(state.size === "small" ? "size.small" : "size.default")} · ${T(landscape ? "size.landscape" : "size.portrait")}`;
+    deviceSpec.textContent = dims;
+    metricLine.textContent = `${T(state.size === "small" ? "size.small" : "size.default")} · ${dims} · 一个 Media 应用 · 不常驻 dock`;
 
     renderHead();
     renderTabs();
+    renderSidebar();
     renderContent();
     renderMini();
     syncPanel();
@@ -507,7 +539,10 @@
       tab: "photos",
       view: "library",
       status: "normal",
+      size: "small",
       orientation: "landscape",
+      mouse: 0,
+      keyboard: 0,
       photoIndex: 0,
       musicIndex: 0,
       videoIndex: 0,
@@ -521,6 +556,13 @@
   }
 
   tabs.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-tab]");
+    if (!button) return;
+    setTab(button.dataset.tab);
+    render();
+  });
+
+  sidebar.addEventListener("click", (event) => {
     const button = event.target.closest("[data-tab]");
     if (!button) return;
     setTab(button.dataset.tab);
@@ -605,6 +647,17 @@
     render();
   });
 
+  document.getElementById("winControls").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-action]");
+    if (!button) return;
+    if (button.dataset.action === "win-close") {
+      state.playing = false;
+      state.playingKind = null;
+    }
+    state.view = "library";
+    render();
+  });
+
   refreshBtn.addEventListener("click", () => {
     if (state.status !== "normal") {
       state.status = "loading";
@@ -636,7 +689,10 @@
 
     if (control === "theme") state.theme = value;
     else if (control === "lang") state.lang = value;
+    else if (control === "size") state.size = value;
     else if (control === "orientation") state.orientation = value;
+    else if (control === "mouse") state.mouse = Number(value);
+    else if (control === "keyboard") state.keyboard = Number(value);
     else if (control === "tab") setTab(value);
     else if (control === "view") setView(value);
     else if (control === "state") setStatus(value);
@@ -701,7 +757,10 @@
   state.tab = fromParams("tab", state.tab);
   state.view = fromParams("view", state.view);
   state.status = fromParams("state", state.status);
+  state.size = fromParams("size", state.size);
   state.orientation = fromParams("orientation", state.orientation);
+  state.mouse = Number(fromParams("mouse", state.mouse));
+  state.keyboard = Number(fromParams("keyboard", state.keyboard));
   if (state.view === "viewer") state.tab = "photos";
   if (state.view === "player" && state.tab === "photos") state.tab = "music";
 

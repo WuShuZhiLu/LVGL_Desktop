@@ -7,7 +7,7 @@
     "entry": "libimageviewer.so",
     "icon": "resources/icons",
     "icon_color": "#0a84ff",
-    "dock": true,
+    "dock": false,
     "permissions": [
         "filesystem.read:/home",
         "filesystem.read:/media",
