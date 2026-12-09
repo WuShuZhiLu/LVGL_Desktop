@@ -173,8 +173,10 @@ void intro_anim_cb(void *var, int32_t value)
     if (value < 0) value = 0;
     if (value > 255) value = 255;
     lv_obj_set_style_opa(obj, (lv_opa_t)value, 0);
-    const int32_t scale = 235 + (256 - 235) * value / 255;
-    lv_obj_set_style_transform_scale(obj, scale, 0);
+    /* A full-screen transform_scale forces LVGL to render the whole app into
+       an offscreen layer and scale it back on the CPU (about 5x a normal
+       frame). A tiny vertical settle keeps the intent without that layer. */
+    lv_obj_set_style_translate_y(obj, 14 - 14 * value / 255, 0);
 }
 
 void start_intro_animation(lv_obj_t *obj)
@@ -182,14 +184,12 @@ void start_intro_animation(lv_obj_t *obj)
     if (obj == nullptr) return;
     lv_obj_update_layout(obj);
     lv_obj_set_style_opa(obj, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_transform_scale(obj, 235, 0);
-    lv_obj_set_style_transform_pivot_x(obj, (int32_t)(lv_obj_get_width(obj) / 2), 0);
-    lv_obj_set_style_transform_pivot_y(obj, (int32_t)(lv_obj_get_height(obj) / 2), 0);
+    lv_obj_set_style_translate_y(obj, 14, 0);
     lv_anim_t anim;
     lv_anim_init(&anim);
     lv_anim_set_var(&anim, obj);
     lv_anim_set_values(&anim, 0, 255);
-    lv_anim_set_duration(&anim, 200);
+    lv_anim_set_duration(&anim, 180);
     lv_anim_set_path_cb(&anim, lv_anim_path_ease_out);
     lv_anim_set_exec_cb(&anim, intro_anim_cb);
     lv_anim_start(&anim);
@@ -311,6 +311,11 @@ int main()
             (int)lv_display_get_horizontal_resolution(disp),
             (int)lv_display_get_vertical_resolution(disp),
             (int)lv_display_get_rotation(disp));
+    if (getenv("LDESK_SHOW_FPS") != nullptr &&
+        strcmp(getenv("LDESK_SHOW_FPS"), "1") == 0)
+    {
+        lv_sysmon_show_performance(disp);
+    }
 
     ldesk::InputRouter router;
     const bool sim_mode = getenv("LDESK_APP_HOST_SIM") != nullptr;
@@ -398,6 +403,17 @@ int main()
                 LDESK_LOGW("app-host: input resume failed, continuing");
             }
             backend->restore();
+            /* A bottom-swipe leaves the app root translated off-screen. Put it
+               back before the process becomes visible again. Avoid replaying
+               the intro animation: it adds ~180 ms to every app switch. */
+            if (g_parent != nullptr)
+            {
+                lv_obj_set_style_translate_x(g_parent, 0, 0);
+                lv_obj_set_style_translate_y(g_parent, 0, 0);
+                lv_obj_set_style_x(g_parent, 0, 0);
+                lv_obj_set_style_y(g_parent, 0, 0);
+                lv_obj_update_layout(g_parent);
+            }
             active = true;
             active_start = std::chrono::steady_clock::now();
             LDESK_LOGI("app-host: resumed");
@@ -474,7 +490,10 @@ int main()
            the LVGL indev queue. */
         if (!sim_mode)
         {
-            router.poll(wait_ms > 0 ? (int)wait_ms : 5);
+            /* wait_ms == 0 means a timer is already due. Adding a fixed 5 ms
+               sleep after a slow frame turns one dropped frame into 25 ms. */
+            const int timeout_ms = wait_ms > 1000 ? 1000 : (int)wait_ms;
+            router.poll(timeout_ms);
         }
         else if (wait_ms > 0)
         {

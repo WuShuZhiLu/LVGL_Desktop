@@ -49,6 +49,13 @@ public:
      */
     virtual void deinit() = 0;
 
+    /**
+     * @brief  丢弃挂起期间积压的事件
+     * @note   设备在应用前后台切换时保持打开,恢复采集前调用;只更新
+     *         设备能力,不把旧触摸/鼠标事件交给新的前台。
+     */
+    virtual void discard_pending() {}
+
     /** 是否有鼠标(用于窗口按钮 hover 等桌面交互) */
     virtual bool has_mouse() const { return false; }
     /** 是否有物理键盘 */

@@ -28,7 +28,7 @@ execute_process(COMMAND git rev-parse --short HEAD
                 WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
                 OUTPUT_VARIABLE LDESK_GIT_COMMIT
                 OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-execute_process(COMMAND git status --porcelain
+execute_process(COMMAND git status --porcelain --untracked-files=no
                 WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
                 OUTPUT_VARIABLE LDESK_GIT_STATUS
                 OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
@@ -170,6 +170,58 @@ else()
 endif()
 message(STATUS "display backends: drm=${LDESK_HAS_DRM}, fbdev=${LDESK_HAS_FBDEV}")
 
+# ---- 可选加速: Rockchip RGA (dlopen, 不产生硬链接依赖) ----
+set(LDESK_RGA_ROOT "" CACHE PATH "RGA sysroot containing usr/include/rga/im2d.h")
+set(LDESK_HAS_RGA 0)
+set(RGA_INCLUDE_DIR "")
+if(LDESK_HAS_DRM)
+    if(NOT LDESK_RGA_ROOT AND LDESK_SDK)
+        if(EXISTS "${LDESK_SDK}/ubuntu22.04/binary/usr/include/rga/im2d.h")
+            set(LDESK_RGA_ROOT "${LDESK_SDK}/ubuntu22.04/binary")
+        elseif(EXISTS "${LDESK_SDK}/ubuntu20.04/binary/usr/include/rga/im2d.h")
+            set(LDESK_RGA_ROOT "${LDESK_SDK}/ubuntu20.04/binary")
+        endif()
+    endif()
+    if(LDESK_RGA_ROOT)
+        if(EXISTS "${LDESK_RGA_ROOT}/usr/include/rga/im2d.h")
+            set(RGA_INCLUDE_DIR "${LDESK_RGA_ROOT}/usr/include/rga")
+        elseif(EXISTS "${LDESK_RGA_ROOT}/include/rga/im2d.h")
+            set(RGA_INCLUDE_DIR "${LDESK_RGA_ROOT}/include/rga")
+        endif()
+    endif()
+    if(RGA_INCLUDE_DIR)
+        set(LDESK_HAS_RGA 1)
+        message(STATUS "accel: RGA headers ${RGA_INCLUDE_DIR} (runtime dlopen)")
+    else()
+        message(STATUS "accel: RGA headers not found, CPU path only")
+    endif()
+endif()
+
+# ---- 可选加速: Rockchip MPP (编译期头文件,运行时 dlopen 系统库) ----
+set(LDESK_MPP_ROOT "" CACHE PATH "MPP sysroot containing usr/include/rockchip/rk_mpi.h")
+set(LDESK_HAS_MPP 0)
+set(MPP_INCLUDE_DIR "")
+if(NOT LDESK_MPP_ROOT AND LDESK_SDK)
+    if(EXISTS "${LDESK_SDK}/ubuntu22.04/binary/usr/include/rockchip/rk_mpi.h")
+        set(LDESK_MPP_ROOT "${LDESK_SDK}/ubuntu22.04/binary")
+    elseif(EXISTS "${LDESK_SDK}/ubuntu20.04/binary/usr/include/rockchip/rk_mpi.h")
+        set(LDESK_MPP_ROOT "${LDESK_SDK}/ubuntu20.04/binary")
+    endif()
+endif()
+if(LDESK_MPP_ROOT)
+    if(EXISTS "${LDESK_MPP_ROOT}/usr/include/rockchip/rk_mpi.h")
+        set(MPP_INCLUDE_DIR "${LDESK_MPP_ROOT}/usr/include/rockchip")
+    elseif(EXISTS "${LDESK_MPP_ROOT}/include/rockchip/rk_mpi.h")
+        set(MPP_INCLUDE_DIR "${LDESK_MPP_ROOT}/include/rockchip")
+    endif()
+endif()
+if(MPP_INCLUDE_DIR)
+    set(LDESK_HAS_MPP 1)
+    message(STATUS "accel: MPP headers ${MPP_INCLUDE_DIR} (runtime dlopen)")
+else()
+    message(STATUS "accel: MPP headers not found, CPU image decode only")
+endif()
+
 # ---- 日志库 ----
 add_library(ldesk_log STATIC src/core/log.cpp src/core/status.cpp src/core/crash.cpp)
 target_include_directories(ldesk_log PUBLIC include app-sdk/include third_party/zlog/src)
@@ -197,8 +249,20 @@ target_link_libraries(ldesk_backlight PUBLIC ldesk_settings)
 add_library(ldesk_sysinfo STATIC src/core/sysinfo.cpp)
 target_include_directories(ldesk_sysinfo PUBLIC app-sdk/include)
 
+# ---- 可选 2D 加速库(不依赖 LVGL/DRM,可被显示与图片层共用) ----
+add_library(ldesk_accel STATIC src/display/drm/rga_blitter.cpp)
+target_include_directories(ldesk_accel PUBLIC include third_party/zlog/src)
+target_link_libraries(ldesk_accel PUBLIC ldesk_log)
+target_compile_definitions(ldesk_accel PRIVATE LDESK_HAS_RGA=${LDESK_HAS_RGA})
+if(RGA_INCLUDE_DIR)
+    target_include_directories(ldesk_accel PRIVATE "${RGA_INCLUDE_DIR}")
+endif()
+
 # ---- 显示后端库(Shell 与 app-host 共用) ----
-add_library(ldesk_display STATIC src/display/factory.cpp src/cast/frame_shm.cpp)
+add_library(ldesk_display STATIC
+    src/display/factory.cpp
+    src/cast/frame_shm.cpp
+)
 if(LDESK_HAS_DRM)
     target_sources(ldesk_display PRIVATE src/display/drm/drm_backend.cpp)
 endif()
@@ -219,7 +283,7 @@ target_compile_definitions(ldesk_display PUBLIC
     LDESK_HAS_FBDEV=${LDESK_HAS_FBDEV}
     LDESK_HAS_SIM=$<BOOL:${LDESK_BUILD_SIM}>
 )
-target_link_libraries(ldesk_display PUBLIC lvgl::lvgl ldesk_log rt)
+target_link_libraries(ldesk_display PUBLIC lvgl::lvgl ldesk_log ldesk_accel rt)
 if(LDESK_HAS_DRM)
     target_link_libraries(ldesk_display PUBLIC "${LIBDRM_LIBRARY}")
 endif()
@@ -321,7 +385,10 @@ add_library(jpeg-static STATIC IMPORTED GLOBAL)
 set_target_properties(jpeg-static PROPERTIES
     IMPORTED_LOCATION "${LJT_BINARY_DIR}/libjpeg.a"
     INTERFACE_INCLUDE_DIRECTORIES "${LJT_SOURCE_DIR};${LJT_BINARY_DIR}")
-add_library(ldesk_image STATIC src/image/image_loader.cpp)
+add_library(ldesk_image STATIC
+    src/image/image_loader.cpp
+    src/image/mpp_jpeg.cpp
+)
 add_dependencies(ldesk_image ldesk_jpeg_turbo)
 target_include_directories(ldesk_image PUBLIC
     include
@@ -331,13 +398,17 @@ target_include_directories(ldesk_image PUBLIC
     third_party/libjpeg-turbo
     ${LJT_BINARY_DIR}
 )
+if(MPP_INCLUDE_DIR)
+    target_include_directories(ldesk_image PRIVATE "${MPP_INCLUDE_DIR}")
+endif()
+target_compile_definitions(ldesk_image PRIVATE LDESK_HAS_MPP=${LDESK_HAS_MPP})
 target_include_directories(ldesk_image SYSTEM PUBLIC
     third_party/lvgl
     conf
     ${CMAKE_CURRENT_BINARY_DIR}/third_party/lvgl
     ${CMAKE_CURRENT_BINARY_DIR}/third_party/libpng
 )
-target_link_libraries(ldesk_image PUBLIC ldesk_log png_static jpeg-static)
+target_link_libraries(ldesk_image PUBLIC ldesk_log ldesk_accel png_static jpeg-static)
 
 # LVGL 内置 libpng/libjpeg-turbo 适配(src/libs/libpng、libjpeg_turbo)需要链接同一套库
 add_dependencies(lvgl ldesk_jpeg_turbo)
@@ -353,6 +424,7 @@ target_include_directories(ldesk-cast PRIVATE
     ${LJT_BINARY_DIR}
 )
 target_link_libraries(ldesk-cast PRIVATE jpeg-static ldesk_log Threads::Threads rt)
+add_dependencies(ldesk-cast ldesk_jpeg_turbo)
 
 # ---- 应用宿主进程 ----
 add_executable(ldesk-app-host src/runtime/app_host.cpp)

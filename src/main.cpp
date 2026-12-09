@@ -12,6 +12,8 @@
 #include <ldesk/core/crash.h>
 #include <ldesk/core/log.h>
 #include <ldesk/display/display_backend.h>
+#include <ldesk/accel/rga_blitter.h>
+#include <ldesk/accel/mpp_jpeg.h>
 #include <ldesk/input/input_router.h>
 #include <ldesk/shell/shell.h>
 #include <ldesk/settings.h>
@@ -68,7 +70,9 @@ int main(int argc, char *argv[])
     g_restart_argv = argv;
     if (log_init("/etc/ldesk/zlog.conf", "zlog.conf") != 0)
     {
-        fprintf(stderr, "ldesk: zlog conf not found, fallback to stderr\n");
+        fprintf(stderr,
+                "ldesk: zlog init failed (config missing/unreadable, or "
+                "/var/log/ldesk.log not writable), fallback to stderr\n");
     }
     ldesk_install_crash_handlers("ldesk");
 
@@ -94,9 +98,27 @@ int main(int argc, char *argv[])
             printf("============================================================\n");
             return 0;
         }
+        if (strcmp(arg, "--check-rga") == 0)
+        {
+            RgaBlitter rga;
+            const bool ok = rga.init(true);
+            if (ok) LDESK_LOGI("rga: check passed");
+            else LDESK_LOGE("rga: check failed");
+            log_deinit();
+            return ok ? 0 : 1;
+        }
+        if (strcmp(arg, "--check-mpp") == 0)
+        {
+            const bool ok = ldesk::mpp_probe();
+            if (ok) LDESK_LOGI("mpp: check passed");
+            else LDESK_LOGE("mpp: check failed");
+            log_deinit();
+            return ok ? 0 : 1;
+        }
         if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0)
         {
-            printf("usage: ldesk [config.ini] [--version]\n");
+            printf("usage: ldesk [config.ini] [--version] [--check-rga] "
+                   "[--check-mpp]\n");
             return 0;
         }
         if (arg[0] == '-')
@@ -123,6 +145,51 @@ int main(int argc, char *argv[])
     /* Settings → Display stores the user's orientation in settings.ini.  It
        wins over the board default in ldesk.ini; the display backend only reads
        the effective rotation at startup, so a change re-execs the Shell. */
+    if (conf.accel.rga == "on" && conf.display.backend != "drm")
+    {
+        LDESK_LOGE("accel: rga=on requires the DRM display backend (got '%s')",
+                   conf.display.backend.c_str());
+        log_deinit();
+        return 1;
+    }
+    if (conf.accel.dma_buf == "on" && conf.display.backend != "drm")
+    {
+        LDESK_LOGE("accel: dma_buf=on requires the DRM display backend (got '%s')",
+                   conf.display.backend.c_str());
+        log_deinit();
+        return 1;
+    }
+    if (conf.accel.dma2d == "on")
+    {
+        LDESK_LOGE("accel: dma2d=on but this build has no DMA2D backend");
+        log_deinit();
+        return 1;
+    }
+    if (conf.accel.drm_plane == "on")
+    {
+        LDESK_LOGE("accel: drm_plane=on but DRM plane composition is not implemented");
+        log_deinit();
+        return 1;
+    }
+    if (conf.accel.gpu == "on")
+    {
+        LDESK_LOGE("accel: gpu=on but the GPU/EGL backend is not implemented");
+        log_deinit();
+        return 1;
+    }
+    setenv("LDESK_RGA", conf.accel.rga.c_str(), 1);
+    setenv("LDESK_DMA_BUF", conf.accel.dma_buf.c_str(), 1);
+    setenv("LDESK_MPP", conf.accel.mpp.c_str(), 1);
+    if (conf.accel.mpp == "on")
+    {
+        if (!ldesk::mpp_probe())
+        {
+            LDESK_LOGE("accel: mpp=on but MPP JPEG decoder initialization failed");
+            log_deinit();
+            return 1;
+        }
+    }
+
     ldesk_settings_init(nullptr);
     {
         const char *saved_rotation = ldesk_settings_get("display.rotation", "");
@@ -166,6 +233,11 @@ int main(int argc, char *argv[])
     if (backend->dpi() > 0)
     {
         lv_display_set_dpi(disp, backend->dpi());
+    }
+    if (getenv("LDESK_SHOW_FPS") != nullptr &&
+        strcmp(getenv("LDESK_SHOW_FPS"), "1") == 0)
+    {
+        lv_sysmon_show_performance(disp);
     }
 
     /* 集中输入:在 Shell UI 创建前初始化,以便控件加入默认 focus group */
@@ -238,9 +310,12 @@ int main(int argc, char *argv[])
 
     while (true)
     {
-        /* poll 在有输入时立即返回,无输入时按 LVGL 的等待时间休眠 */
+        /* poll 在有输入时立即返回,无输入时按 LVGL 的等待时间休眠。
+           wait_ms == 0 表示已有 timer 到期,不能固定睡 5ms;慢帧后再睡
+           5ms 会把一次 30fps 的抖动放大成 25ms/帧。 */
         const uint32_t wait_ms = lv_timer_handler();
-        input.poll(wait_ms > 0 ? (int)wait_ms : 5);
+        const int timeout_ms = wait_ms > 1000 ? 1000 : (int)wait_ms;
+        input.poll(timeout_ms);
     }
 
     input.deinit();

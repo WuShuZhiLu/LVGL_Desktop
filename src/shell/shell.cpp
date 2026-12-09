@@ -404,6 +404,20 @@ void dock_dismiss_pressed(lv_event_t *)
     dock_clear_bubble();
 }
 
+void refresh_desktop_cb(lv_timer_t *)
+{
+    desktop_refresh();
+    dock_refresh();
+}
+
+/* Rebuilding the icon row and dock is visible right at the end of an app
+   handoff. Let the restored desktop paint first. */
+void refresh_desktop_soon()
+{
+    lv_timer_t *timer = lv_timer_create(refresh_desktop_cb, 30, nullptr);
+    if (timer != nullptr) lv_timer_set_repeat_count(timer, 1);
+}
+
 void open_app(const std::string &id)
 {
     if (g_shell.mgr == nullptr)
@@ -432,8 +446,7 @@ void open_app(const std::string &id)
     {
         g_shell.mgr->launch(app->id);
     }
-    desktop_refresh();
-    dock_refresh();
+    refresh_desktop_soon();
 }
 
 void add_running_dot(lv_obj_t *btn, int icon_size)

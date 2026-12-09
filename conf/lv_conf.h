@@ -8,8 +8,9 @@
 #ifndef LV_CONF_H
 #define LV_CONF_H
 
-/* 内存 */
-#define LV_MEM_SIZE              (512U * 1024U)
+/* LVGL 对象/样式堆。DRM 绘制缓冲是独立的全屏 800x480x4 (1.5MB)，
+   不是这个值。RK3588S 内存充足，给对象/字体/临时绘制留 8MB。 */
+#define LV_MEM_SIZE              (8U * 1024U * 1024U)
 
 /* 颜色 */
 #define LV_COLOR_DEPTH           32
@@ -27,6 +28,11 @@
 
 /* 16ms: input read + render at ~60Hz; raise to 33 if a slow panel needs it */
 #define LV_DEF_REFR_PERIOD       16
+
+/* Runtime FPS/CPU overlay, enabled only when LDESK_SHOW_FPS=1. */
+#define LV_USE_SYSMON            1
+#define LV_USE_PERF_MONITOR      1
+#define LV_USE_PERF_MONITOR_POS  LV_ALIGN_TOP_RIGHT
 #define LV_TICK_CUSTOM           0
 
 /* 字体 */

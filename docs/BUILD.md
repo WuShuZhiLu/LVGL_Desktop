@@ -101,14 +101,36 @@ usr/lib/aarch64-linux-gnu/libdrm.a   (或 libdrm.so)
   生成 `apps/<app>/resources/icons/<边长>.png` 多档尺寸（48~256），桌面按图块尺寸选档；
 - 全量 CJK 字体在 `resources/fonts/NotoSansSC-Regular.ttf`，安装到
   `/opt/ldesk/fonts/`；缺失时 UI 仍用本地子集字体；
-- 输入后端固定为 libinput：运行时 `dlopen("/opt/ldesk/lib/libinput.so.10")`，
-  没有 evdev 回退。包内带 `libinput + libmtdev + libwacom + libgudev` 的 arm64
-  运行库到 `/opt/ldesk/lib`；`libudev/libevdev/glib` 使用系统库。
+- 运行时库搜索由系统动态加载器负责：`install.sh` 写入
+  `/etc/ld.so.conf.d/ldesk.conf`（内容为 `/opt/ldesk/lib`）并执行 `ldconfig`。
+  查找顺序是 `/opt/ldesk/lib` → 系统路径，哪个存在用哪个；都找不到才报错。
+- 输入后端固定为 libinput；包内带 `libinput + libmtdev + libwacom + libgudev`
+  到 `/opt/ldesk/lib`。没有 evdev 回退；`libudev/libevdev/glib` 使用系统库。
   libinput 1.20 的设备 quirks 随包安装到 `/usr/share/libinput`（该版本硬编码
   此目录；缺文件时会报 `failed to find data files`）。
 - `[input] touch = auto` 时由 libinput 枚举触摸设备，也可写显式 `/dev/input/...`。
 - libinput 只做设备和触点归一化；跟手返回/回桌面由 ldesk 的 swipe controller 完成。
 - `LV_DEF_REFR_PERIOD = 16`，输入读取和渲染按 ~60Hz 调度。
+- 所有加速器都是显式 `on|off`，按板子能力配置，不做 auto 探测：
+  - `on`：必须调用成功；库/驱动/自检失败则 `ldesk` 启动失败退出，不回退 CPU。
+  - `off`：只用 CPU。
+- RGA：`on` 时运行时 dlopen 系统 `librga.so.2`（板机自带），用 RGA 做
+  90/180/270 旋转和大块拷贝；启动时做非方形图案自检。板机可用
+  `ldesk --check-rga` 单独验证。
+- `dma_buf`：`on` 时使用 `/dev/dma_heap/system` 同时分配 LVGL 绘制缓冲和
+  扫描缓冲，扫描缓冲通过 `drmPrimeFDToHandle` 挂到 DRM。RGA 旋转/拷贝走
+  fd → fd，不再经过 CPU 拷贝；CPU 兜底路径会做 `DMA_BUF_IOCTL_SYNC`。
+  分配/prime 失败会启动报错退出，需要 DRM 后端。
+- `mpp`：编译期使用 SDK 的 `rockchip/rk_mpi.h` 等头文件，运行时
+  `dlopen("librockchip_mpp.so.0")`，同样由系统加载器按
+  `/opt/ldesk/lib` → 系统路径查找。`on` 时启动会探测 JPEG 解码上下文，
+  失败直接报错退出。JPEG 图像走 MPP（baseline），progressive JPEG 仍走
+  libjpeg-turbo。
+- 视频不自己写 raw MPP 解复用/解码；优先用板机的 Rockchip ffmpeg
+  （`h264_rkmpp` / `hevc_rkmpp`）。`feature/media-apps` 的播放器已经用
+  ffmpeg CLI，后续在播放器里按 `ffmpeg -decoders` 的结果选择 rkmpp 解码器。
+- `dma2d` / `drm_plane` / `gpu` 后端尚未实现；写成 `on` 会直接报错退出，
+  CPU-only 板子保持 `off` 即可。
 
 ## 构建产物
 
