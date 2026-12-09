@@ -42,17 +42,18 @@ Format:
   dock icon resumes from that state and the dock dot stays lit. The window ×
   and `exit` still terminate the process; long-pressing the dock icon closes a
   background instance.
-- New **Image Viewer** app: thumbnail grid, full-screen view, zoom, previous/
-  next and folder back; thumbnails decode asynchronously.
-- New **Music and Video Player** app: music/video library, playlist,
-  play/pause/previous/next, progress and duration, video frames. It prefers
-  system `gst-launch-1.0` or `ffmpeg/ffplay` and shows a clear message when no
-  backend is available.
+- New **Media** app: photos, music and video share one manifest and one dock
+  icon. Photos get a thumbnail grid, full-screen view, zoom and prev/next;
+  music/video get a list, play/pause, prev/next, progress and duration. Video
+  prefers the board ffmpeg `h264_rkmpp`/`hevc_rkmpp` decoders and reports a
+  clear error when the backend is missing.
 - Images and media are no longer scanned from default folders. Use the top-right
   `+` file picker to add them; the list is persisted and restored on next launch.
-- File manager previews now offer "Open with": images go to Image Viewer, music/
-  video to Media Player. The Shell forwards the file launch request over the
-  app-host control channel.
+- File manager previews stay lightweight; "Open" hands the path to the matching
+  Media surface through the Shell launch-file request.
+- The permanent dock is Settings / Files / Terminal / Media (`dock_order`). New
+  apps default to `dock:false`: they appear in the dock only while running and
+  are removed when closed.
 - The Shell dock now grows with the number of fixed apps, so five dock apps
   fit at 800×480 without overflow.
 

@@ -14,6 +14,7 @@
 #include <ldesk/image.h>
 #include <ldesk/ui/image_view.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -24,6 +25,7 @@
 
 #include <dirent.h>
 #include <unistd.h>
+#include <vector>
 
 
 namespace ldesk
@@ -533,6 +535,25 @@ lv_obj_t *make_dock_button(lv_obj_t *parent, const AppInfo &app)
     return btn;
 }
 
+std::vector<const AppInfo *> ordered_apps()
+{
+    std::vector<const AppInfo *> apps;
+    if (g_shell.mgr == nullptr) return apps;
+    for (const AppInfo &info : g_shell.mgr->apps())
+    {
+        apps.push_back(&info);
+    }
+    std::sort(apps.begin(), apps.end(),
+              [](const AppInfo *a, const AppInfo *b)
+              {
+                  if (a->dock != b->dock) return a->dock;
+                  if (a->dock_order != b->dock_order)
+                      return a->dock_order < b->dock_order;
+                  return a->id < b->id;
+              });
+    return apps;
+}
+
 void desktop_refresh()
 {
     if (g_shell.icons == nullptr || g_shell.mgr == nullptr)
@@ -541,15 +562,15 @@ void desktop_refresh()
     }
     lv_obj_clean(g_shell.icons);
 
-    for (const AppInfo &info : g_shell.mgr->apps())
+    for (const AppInfo *info : ordered_apps())
     {
-        lv_obj_t *btn = make_app_icon(g_shell.icons, info, true, g_shell.desk);
+        lv_obj_t *btn = make_app_icon(g_shell.icons, *info, true, g_shell.desk);
         if (!g_shell.desk)
         {
             lv_obj_set_width(btn, (int)(88 * g_shell.scale));
         }
 
-        AppInfo *app = const_cast<AppInfo *>(&info);
+        AppInfo *app = const_cast<AppInfo *>(info);
         lv_obj_add_event_cb(btn, [](lv_event_t *e)
                             {
                                 auto *app = static_cast<AppInfo *>(lv_event_get_user_data(e));
@@ -567,15 +588,12 @@ void dock_refresh()
     dock_clear_bubble();
     lv_obj_clean(g_shell.dock);
 
-    /* dock 固定应用:由包 manifest 的 dock 字段决定 */
-    for (const AppInfo &info : g_shell.mgr->apps())
+    /* dock 固定应用:由包 manifest 的 dock 字段决定, dock_order 决定顺序 */
+    for (const AppInfo *info : ordered_apps())
     {
-        if (!info.dock)
-        {
-            continue;
-        }
-        lv_obj_t *btn = make_dock_button(g_shell.dock, info);
-        AppInfo *app = const_cast<AppInfo *>(&info);
+        if (!info->dock) continue;
+        lv_obj_t *btn = make_dock_button(g_shell.dock, *info);
+        AppInfo *app = const_cast<AppInfo *>(info);
         lv_obj_add_event_cb(btn, [](lv_event_t *e)
                             {
                                 auto *app = static_cast<AppInfo *>(lv_event_get_user_data(e));
@@ -584,15 +602,12 @@ void dock_refresh()
         lv_obj_add_event_cb(btn, dock_long_pressed, LV_EVENT_LONG_PRESSED, app);
     }
 
-    /* 运行中但不在 dock 固定栏的应用 */
-    for (const AppInfo &info : g_shell.mgr->apps())
+    /* 运行中但不在 dock 固定栏的应用:按 id 排序, 避免目录扫描顺序抖动 */
+    for (const AppInfo *info : ordered_apps())
     {
-        if (!info.running() || info.dock)
-        {
-            continue;
-        }
-        lv_obj_t *btn = make_dock_button(g_shell.dock, info);
-        AppInfo *app = const_cast<AppInfo *>(&info);
+        if (!info->running() || info->dock) continue;
+        lv_obj_t *btn = make_dock_button(g_shell.dock, *info);
+        AppInfo *app = const_cast<AppInfo *>(info);
         lv_obj_add_event_cb(btn, [](lv_event_t *e)
                             {
                                 auto *app = static_cast<AppInfo *>(lv_event_get_user_data(e));

@@ -2612,8 +2612,8 @@ void add_info_row(lv_obj_t *parent, const char *key, const std::string &value, b
 const char *preview_external_app(const Entry &entry)
 {
     if (entry.dir) return nullptr;
-    if (is_image_name(entry.name)) return "imageviewer";
-    if (is_audio_name(entry.name) || is_video_name(entry.name)) return "mediaplayer";
+    if (is_image_name(entry.name)) return "media";
+    if (is_audio_name(entry.name) || is_video_name(entry.name)) return "media";
     return nullptr;
 }
 

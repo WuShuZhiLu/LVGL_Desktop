@@ -1,13 +1,15 @@
 /**
- * @file    mediaplayer.cpp
- * @brief   音乐/视频播放器:媒体库 + 播放页 + 外部解码后端
- * @note    解码通过系统 gst-launch-1.0 或 ffmpeg/ffplay 完成;没有可用后端时
- *          仍可浏览媒体并给出明确提示。
+ * @file    media.cpp
+ * @brief   媒体:照片网格/查看器 + 音乐/视频库 + 播放页
+ * @note    照片通过 ldesk_image 在后台生成缩略图;视频优先使用板端 ffmpeg 的
+ *          rkmpp 硬解,音频通过 gst-launch-1.0 或 ffplay;没有可用后端时仍可
+ *          浏览媒体并给出明确提示。
  */
 #include <ldesk/app.h>
 #include <ldesk/app_ui.h>
 #include <ldesk/async_task.h>
 #include <ldesk/file_picker.h>
+#include <ldesk/image.h>
 #include <ldesk/layout.h>
 #include <ldesk/settings.h>
 #include <ldesk/swipe_gesture.h>
@@ -65,6 +67,12 @@ struct MediaFile
     MediaKind kind = MediaKind::Audio;
 };
 
+struct Photo
+{
+    std::string name;
+    std::string path;
+};
+
 struct Metrics
 {
     bool compact = false;
@@ -78,12 +86,33 @@ struct Metrics
     int button = 48;
     int row_h = 60;
     int radius = 12;
+    int columns = 3;
+    int label_h = 28;
 };
 
 struct State
 {
     Metrics m;
     std::vector<MediaFile> files;
+    std::vector<Photo> photos;
+    int photo_generation = 0;
+    bool photo_viewer = false;
+    int photo_index = 0;
+    int photo_zoom = 1;
+    int photo_fit_scale = 256;
+    int photo_w = 0;
+    int photo_h = 0;
+    lv_obj_t *photo_grid = nullptr;
+    lv_obj_t *photo_area = nullptr;
+    lv_obj_t *photo_img = nullptr;
+    lv_obj_t *photo_title = nullptr;
+    lv_obj_t *photo_meta = nullptr;
+    lv_obj_t *photo_zoom_label = nullptr;
+    std::string photo_src;
+    int content_x = 0;
+    int content_y = 0;
+    int content_w = 0;
+    int content_h = 0;
     std::vector<int> queue;
     int tab = 0;
     int queue_index = -1;
@@ -103,6 +132,7 @@ struct State
     lv_obj_t *progress = nullptr;
     lv_obj_t *elapsed = nullptr;
     lv_obj_t *duration = nullptr;
+    lv_obj_t *error_label = nullptr;
     lv_timer_t *timer = nullptr;
     int timer_tick = 0;
     uint32_t frame_seq = 0;
@@ -208,6 +238,42 @@ int probe_duration(const std::string &path)
     return (int)(seconds + 0.5);
 }
 
+std::string probe_video_codec(const std::string &path)
+{
+    if (!caps().ffprobe) return {};
+    return run_capture(
+        "ffprobe -v error -select_streams v:0 -show_entries stream=codec_name "
+        "-of default=noprint_wrappers=1:nokey=1 " + quote(path) +
+        " 2>/dev/null");
+}
+
+/**
+ * @brief  Rockchip ffmpeg 是否提供该编码的硬件解码器 (如 h264_rkmpp)。
+ *         只在确认可用时返回;不可用则保持软件解码,不做隐式替换。
+ */
+std::string rkmpp_decoder(const std::string &codec)
+{
+    if (codec.empty()) return {};
+    static std::mutex mutex;
+    static std::string decoders;
+    static std::string filters;
+    static bool loaded = false;
+    {
+        const std::lock_guard<std::mutex> lock(mutex);
+        if (!loaded)
+        {
+            decoders = run_capture("ffmpeg -hide_banner -decoders 2>/dev/null");
+            filters = run_capture("ffmpeg -hide_banner -filters 2>/dev/null");
+            loaded = true;
+        }
+    }
+    const std::string name = codec + "_rkmpp";
+    if (decoders.find(name) == std::string::npos) return {};
+    /* drm_prime 帧必须显式 hwdownload 才能进入软件缩放/取帧。 */
+    if (filters.find("hwdownload") == std::string::npos) return {};
+    return name;
+}
+
 int wait_status(pid_t pid, int timeout_ms)
 {
     if (pid <= 0) return -1;
@@ -250,17 +316,25 @@ public:
 
         if (kind == MediaKind::Video && c.ffmpeg)
         {
+            const std::string codec = probe_video_codec(path);
+            const std::string decoder = rkmpp_decoder(codec);
+            fprintf(stderr, "media: video codec=%s decoder=%s\n",
+                    codec.empty() ? "?" : codec.c_str(),
+                    decoder.empty() ? "software" : decoder.c_str());
             std::string cmd = "exec ffmpeg -v error -nostdin -re ";
             if (m_position_base > 0)
             {
                 cmd += "-ss " + std::to_string(m_position_base) + " ";
             }
-            cmd += "-i " + quote(path) +
-                   " -an -vf \"scale=" + std::to_string(kVideoW) + ":" +
+            if (!decoder.empty()) cmd += "-c:v " + decoder + " ";
+            cmd += "-i " + quote(path) + " -an -vf \"";
+            if (!decoder.empty()) cmd += "hwdownload,format=nv12,";
+            cmd += "scale=" + std::to_string(kVideoW) + ":" +
                    std::to_string(kVideoH) +
                    ":force_original_aspect_ratio=decrease,pad=" +
                    std::to_string(kVideoW) + ":" + std::to_string(kVideoH) +
-                   ":(ow-iw)/2:(oh-ih)/2\" -pix_fmt rgb24 -f rawvideo pipe:1";
+                   ":(ow-iw)/2:(oh-ih)/2,format=rgb24\" -pix_fmt rgb24 "
+                   "-f rawvideo pipe:1";
             m_video_pid = spawn(cmd, true);
             if (m_video_pid > 0)
             {
@@ -681,13 +755,14 @@ void save_files()
         if (!text.empty()) text += '\n';
         text += file.path;
     }
-    ldesk_app_settings_set("mediaplayer.files", text.c_str());
+    ldesk_app_settings_set("media.files", text.c_str());
 }
 
 void load_files()
 {
     g.files.clear();
-    const std::string text = ldesk_settings_get("mediaplayer.files", "");
+    std::string text = ldesk_settings_get("media.files", "");
+    if (text.empty()) text = ldesk_settings_get("mediaplayer.files", "");
     size_t start = 0;
     while (start < text.size() && g.files.size() < kMaxFiles)
     {
@@ -751,10 +826,10 @@ void pick_media()
     ldesk::FilePicker::open(dir, ldesk::FilePickerKind::Media,
         [](const std::string &path) {
             g.picker_dir = parent_path(path);
-            ldesk_app_settings_set("mediaplayer.dir", g.picker_dir.c_str());
+            ldesk_app_settings_set("media.dir", g.picker_dir.c_str());
             add_file(path);
             const std::string name = base_name(path);
-            g.tab = is_video_ext(name) ? 1 : 0;
+            g.tab = is_video_ext(name) ? 2 : 1;
             rebuild();
         });
 }
@@ -765,13 +840,17 @@ std::vector<int> tab_indices()
     for (size_t i = 0; i < g.files.size(); i++)
     {
         const bool video = g.files[i].kind == MediaKind::Video;
-        if ((g.tab == 0 && !video) || (g.tab == 1 && video)) out.push_back((int)i);
+        if ((g.tab == 1 && !video) || (g.tab == 2 && video))
+            out.push_back((int)i);
     }
     return out;
 }
 
 void rebuild();
 void close_player();
+void open_photo_index(int index);
+void close_photo_viewer();
+void apply_photo_zoom();
 
 void open_player(int file_index)
 {
@@ -787,6 +866,7 @@ void open_player(int file_index)
         }
     }
     g.player_view = true;
+    g.photo_viewer = false;
     g.current_path = g.files[file_index].path;
     g_player.start(g.files[file_index].path, g.files[file_index].kind, 0);
     rebuild();
@@ -825,6 +905,12 @@ void close_player()
 
 void go_back()
 {
+    if (g.photo_viewer)
+    {
+        close_photo_viewer();
+        rebuild();
+        return;
+    }
     if (g.player_view)
     {
         close_player();
@@ -945,12 +1031,424 @@ void player_tick(lv_timer_t *)
             }
         }
     }
+    if (g_player.kind() == MediaKind::Video && !g_player.running() &&
+        !g.video_dsc_ready)
+    {
+        if (g.video_hint != nullptr && lv_obj_is_valid(g.video_hint))
+        {
+            lv_obj_add_flag(g.video_hint, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (g.error_label != nullptr && lv_obj_is_valid(g.error_label) &&
+            lv_label_get_text(g.error_label)[0] == '\0')
+        {
+            lv_label_set_text(g.error_label, T("media.playbackFailed"));
+            lv_obj_clear_flag(g.error_label, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
     if (++g.timer_tick >= 8)
     {
         g.timer_tick = 0;
         update_progress_labels();
         update_play_button();
     }
+}
+
+
+bool has_image_ext(const std::string &name)
+{
+    static const char *exts[] = {".jpg", ".jpeg", ".png", ".bmp", ".webp"};
+    for (const char *ext : exts)
+    {
+        const size_t n = strlen(ext);
+        if (name.size() > n &&
+            strcasecmp(name.c_str() + name.size() - n, ext) == 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void save_photos()
+{
+    std::string text;
+    for (const Photo &photo : g.photos)
+    {
+        if (!text.empty()) text += '\n';
+        text += photo.path;
+    }
+    ldesk_app_settings_set("media.photos", text.c_str());
+}
+
+void load_photos()
+{
+    g.photos.clear();
+    std::string text = ldesk_settings_get("media.photos", "");
+    if (text.empty()) text = ldesk_settings_get("imageviewer.files", "");
+    size_t start = 0;
+    while (start < text.size() && g.photos.size() < 240)
+    {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) end = text.size();
+        const std::string path = text.substr(start, end - start);
+        start = end + 1;
+        if (path.empty()) continue;
+        struct stat st = {};
+        if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        if (!has_image_ext(path)) continue;
+        bool duplicate = false;
+        for (const Photo &photo : g.photos)
+        {
+            if (photo.path == path)
+            {
+                duplicate = true;
+                break;
+            }
+        }
+        if (!duplicate) g.photos.push_back({base_name(path), path});
+    }
+}
+
+void add_photo(const std::string &path, bool open)
+{
+    struct stat st = {};
+    if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) ||
+        !has_image_ext(path))
+    {
+        return;
+    }
+    int index = -1;
+    for (size_t i = 0; i < g.photos.size(); i++)
+    {
+        if (g.photos[i].path == path)
+        {
+            index = (int)i;
+            break;
+        }
+    }
+    if (index < 0)
+    {
+        g.photos.push_back({base_name(path), path});
+        index = (int)g.photos.size() - 1;
+        save_photos();
+    }
+    if (open)
+    {
+        open_photo_index(index);
+        rebuild();
+    }
+}
+
+void open_photo_picker()
+{
+    std::string dir = g.picker_dir;
+    struct stat st = {};
+    if (dir.empty() || stat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
+    {
+        dir = home_dir();
+    }
+    ldesk::FilePicker::open(dir, ldesk::FilePickerKind::Images,
+        [](const std::string &path) {
+            g.picker_dir = parent_path(path);
+            ldesk_app_settings_set("media.dir", g.picker_dir.c_str());
+            add_photo(path, true);
+        });
+}
+
+struct PhotoThumbPayload
+{
+    int w = 0;
+    int h = 0;
+    std::vector<uint8_t> pixels;
+};
+
+void request_photo_thumbnail(lv_obj_t *img, const std::string &path, int w,
+                             int h, int generation)
+{
+    ldesk::async_run<PhotoThumbPayload>(
+        [path, w, h]() {
+            PhotoThumbPayload out;
+            ldesk_raw_image_t raw = {};
+            if (ldesk_image_cover(path.c_str(), w, h, &raw) == LDESK_OK &&
+                raw.data != nullptr && raw.w > 0 && raw.h > 0)
+            {
+                out.w = raw.w;
+                out.h = raw.h;
+                out.pixels.assign(raw.data,
+                                  raw.data + (size_t)raw.w * raw.h * 4);
+            }
+            return out;
+        },
+        [img, generation](const PhotoThumbPayload &payload) {
+            if (payload.pixels.empty() || !lv_obj_is_valid(img) ||
+                generation != g.photo_generation)
+            {
+                return;
+            }
+            struct ThumbDsc
+            {
+                lv_image_dsc_t dsc = {};
+                std::vector<uint8_t> pixels;
+            };
+            auto *data = new ThumbDsc();
+            data->pixels = payload.pixels;
+            data->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+            data->dsc.header.cf = LV_COLOR_FORMAT_ARGB8888;
+            data->dsc.header.w = payload.w;
+            data->dsc.header.h = payload.h;
+            data->dsc.header.stride = payload.w * 4;
+            data->dsc.data_size = data->pixels.size();
+            data->dsc.data = data->pixels.data();
+            lv_image_set_src(img, &data->dsc);
+            lv_obj_add_event_cb(img, [](lv_event_t *e) {
+                delete static_cast<ThumbDsc *>(lv_event_get_user_data(e));
+            }, LV_EVENT_DELETE, data);
+        });
+}
+
+void close_photo_viewer()
+{
+    g.photo_viewer = false;
+    g.photo_zoom = 1;
+    g.photo_area = nullptr;
+    g.photo_img = nullptr;
+    g.photo_title = nullptr;
+    g.photo_meta = nullptr;
+    g.photo_zoom_label = nullptr;
+}
+
+void open_photo_index(int index)
+{
+    if (index < 0 || index >= (int)g.photos.size()) return;
+    g.photo_viewer = true;
+    g.photo_index = index;
+    g.photo_zoom = 1;
+}
+
+void photo_step(int delta)
+{
+    if (g.photos.empty()) return;
+    g.photo_index = (g.photo_index + delta + (int)g.photos.size()) %
+                    (int)g.photos.size();
+    g.photo_zoom = 1;
+    rebuild();
+}
+
+void photo_zoom(int delta)
+{
+    const int next = std::clamp(g.photo_zoom + delta, 1, 4);
+    if (next == g.photo_zoom) return;
+    g.photo_zoom = next;
+    apply_photo_zoom();
+}
+
+void apply_photo_zoom()
+{
+    if (g.photo_img == nullptr || !lv_obj_is_valid(g.photo_img)) return;
+    const Metrics &m = g.m;
+    const int area_w = m.w;
+    const int area_h = m.h - m.header_h - (m.compact ? 84 : 68);
+    int scale = g.photo_fit_scale * g.photo_zoom;
+    if (scale < 8) scale = 8;
+    const int iw = g.photo_w * scale / 256;
+    const int ih = g.photo_h * scale / 256;
+    lv_image_set_scale(g.photo_img, scale);
+    lv_obj_set_size(g.photo_img, std::max(1, iw), std::max(1, ih));
+    if (scale <= g.photo_fit_scale)
+    {
+        lv_obj_center(g.photo_img);
+    }
+    else
+    {
+        lv_obj_set_pos(g.photo_img, 0, 0);
+        lv_obj_scroll_to(g.photo_area, std::max(0, (iw - area_w) / 2),
+                         std::max(0, (ih - area_h) / 2), LV_ANIM_OFF);
+    }
+    if (g.photo_zoom_label != nullptr)
+    {
+        char text[16];
+        snprintf(text, sizeof(text), "%dx", g.photo_zoom);
+        lv_label_set_text(g.photo_zoom_label, text);
+    }
+}
+
+void build_photo_grid(lv_obj_t *root)
+{
+    const Metrics &m = g.m;
+    lv_obj_t *scroll = lv_obj_create(root);
+    lv_obj_set_size(scroll, g.content_w, g.content_h);
+    lv_obj_set_pos(scroll, g.content_x, g.content_y);
+    lv_obj_set_style_pad_left(scroll, m.pad, 0);
+    lv_obj_set_style_pad_right(scroll, m.pad, 0);
+    lv_obj_set_style_pad_top(scroll, m.pad, 0);
+    lv_obj_set_style_pad_bottom(scroll, m.pad, 0);
+    lv_obj_set_style_pad_row(scroll, m.gap, 0);
+    lv_obj_set_style_pad_column(scroll, m.gap, 0);
+    lv_obj_set_style_bg_opa(scroll, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(scroll, 0, 0);
+    lv_obj_set_flex_flow(scroll, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(scroll, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START);
+    lv_obj_add_flag(scroll, LV_OBJ_FLAG_SCROLLABLE);
+    g.photo_grid = scroll;
+    const int generation = ++g.photo_generation;
+
+    if (g.photos.empty())
+    {
+        lv_obj_t *empty = box(scroll);
+        lv_obj_set_size(empty, lv_pct(100), 160);
+        lv_obj_set_flex_flow(empty, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(empty, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        label(empty, T("media.photosEmpty"), font_at(20), c_dim());
+        label(empty, T("media.photosEmptyHint"), font_at(14), c_dim());
+        lv_obj_t *add = lv_button_create(empty);
+        lv_obj_set_size(add, 160, 42);
+        lv_obj_set_style_radius(add, 8, 0);
+        lv_obj_set_style_bg_color(add, lv_color_hex(c_accent()), 0);
+        lv_obj_set_style_bg_opa(add, LV_OPA_COVER, 0);
+        lv_obj_t *txt = label(add, T("picker.addImage"), font_at(16), 0xffffff);
+        lv_obj_center(txt);
+        lv_obj_add_event_cb(add, [](lv_event_t *) { open_photo_picker(); },
+                            LV_EVENT_CLICKED, nullptr);
+        return;
+    }
+
+    const int usable = g.content_w - m.pad * 2 - m.gap * (m.columns - 1);
+    const int tile_w = std::max(120, usable / std::max(1, m.columns));
+    const int tile_h = std::max(90, tile_w * 9 / 16);
+
+    for (size_t i = 0; i < g.photos.size(); i++)
+    {
+        const Photo &item = g.photos[i];
+        lv_obj_t *tile = lv_button_create(scroll);
+        lv_obj_remove_style_all(tile);
+        lv_obj_add_flag(tile, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(tile, tile_w, tile_h + m.label_h);
+        lv_obj_set_flex_flow(tile, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_START,
+                              LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_all(tile, 0, 0);
+        lv_obj_set_style_pad_gap(tile, 4, 0);
+        lv_obj_set_style_bg_opa(tile, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(tile, 0, 0);
+
+        lv_obj_t *frame = box(tile);
+        lv_obj_set_size(frame, tile_w, tile_h);
+        lv_obj_set_style_radius(frame, m.radius, 0);
+        lv_obj_set_style_bg_color(frame, lv_color_hex(c_surface()), 0);
+        lv_obj_set_style_bg_opa(frame, LV_OPA_COVER, 0);
+        lv_obj_set_style_clip_corner(frame, true, 0);
+        lv_obj_add_flag(frame, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+
+        lv_obj_t *img = lv_image_create(frame);
+        lv_obj_set_size(img, tile_w, tile_h);
+        lv_image_set_inner_align(img, LV_IMAGE_ALIGN_STRETCH);
+        lv_obj_center(img);
+
+        lv_obj_t *name = label(tile, item.name.c_str(),
+                               font_at(m.compact ? 14 : 13), c_text());
+        lv_obj_set_width(name, tile_w);
+        lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
+        lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+
+        request_photo_thumbnail(img, item.path, tile_w, tile_h, generation);
+        lv_obj_add_event_cb(tile, [](lv_event_t *e) {
+            open_photo_index((int)(intptr_t)lv_event_get_user_data(e));
+            rebuild();
+        }, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+    }
+}
+
+void build_photo_viewer(lv_obj_t *root)
+{
+    const Metrics &m = g.m;
+    if (g.photo_index < 0 || g.photo_index >= (int)g.photos.size())
+    {
+        close_photo_viewer();
+        return;
+    }
+    const Photo &item = g.photos[g.photo_index];
+
+    lv_obj_t *area = lv_obj_create(root);
+    lv_obj_set_size(area, m.w, m.h - m.header_h - (m.compact ? 84 : 68));
+    lv_obj_set_pos(area, 0, m.header_h);
+    lv_obj_set_style_bg_color(area, lv_color_hex(0x050607), 0);
+    lv_obj_set_style_bg_opa(area, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(area, 0, 0);
+    lv_obj_set_style_radius(area, 0, 0);
+    lv_obj_set_style_pad_all(area, 0, 0);
+    lv_obj_add_flag(area, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollbar_mode(area, LV_SCROLLBAR_MODE_OFF);
+    g.photo_area = area;
+
+    lv_obj_t *img = lv_image_create(area);
+    g.photo_src = "S:" + item.path;
+    lv_image_set_src(img, g.photo_src.c_str());
+    lv_obj_set_style_image_recolor_opa(img, LV_OPA_TRANSP, 0);
+    g.photo_img = img;
+
+    lv_image_header_t header = {};
+    int sw = 800;
+    int sh = 480;
+    if (lv_image_decoder_get_info(g.photo_src.c_str(), &header) == LV_RESULT_OK)
+    {
+        if (header.w > 0) sw = (int)header.w;
+        if (header.h > 0) sh = (int)header.h;
+    }
+    g.photo_w = sw;
+    g.photo_h = sh;
+    const int area_w = m.w - 20;
+    const int area_h = m.h - m.header_h - (m.compact ? 84 : 68) - 20;
+    g.photo_fit_scale = std::min(area_w * 256 / std::max(1, sw),
+                                 area_h * 256 / std::max(1, sh));
+    if (g.photo_fit_scale < 1) g.photo_fit_scale = 1;
+    apply_photo_zoom();
+
+    lv_obj_t *controls = box(root);
+    lv_obj_set_size(controls, m.w, m.compact ? 84 : 68);
+    lv_obj_set_pos(controls, 0, m.h - (m.compact ? 84 : 68));
+    lv_obj_set_style_bg_color(controls, lv_color_hex(c_surface()), 0);
+    lv_obj_set_style_bg_opa(controls, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(controls, 1, 0);
+    lv_obj_set_style_border_side(controls, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_color(controls, lv_color_hex(c_border()), 0);
+    lv_obj_set_style_pad_all(controls, 10, 0);
+    flex_row(controls, 10);
+    lv_obj_set_flex_align(controls, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t *prev = circle_button(controls, m.button);
+    symbol_button(prev, LV_SYMBOL_LEFT, c_text());
+    lv_obj_add_event_cb(prev, [](lv_event_t *) { photo_step(-1); },
+                        LV_EVENT_CLICKED, nullptr);
+
+    lv_obj_t *zoom_out = circle_button(controls, m.button);
+    symbol_button(zoom_out, LV_SYMBOL_MINUS, c_text());
+    lv_obj_add_event_cb(zoom_out, [](lv_event_t *) { photo_zoom(-1); },
+                        LV_EVENT_CLICKED, nullptr);
+
+    g.photo_zoom_label = label(controls, "1x", font_at(16), c_dim());
+    lv_obj_set_width(g.photo_zoom_label, 40);
+    lv_obj_set_style_text_align(g.photo_zoom_label, LV_TEXT_ALIGN_CENTER, 0);
+
+    lv_obj_t *zoom_in = circle_button(controls, m.button);
+    symbol_button(zoom_in, LV_SYMBOL_PLUS, c_text());
+    lv_obj_add_event_cb(zoom_in, [](lv_event_t *) { photo_zoom(1); },
+                        LV_EVENT_CLICKED, nullptr);
+
+    lv_obj_t *next = circle_button(controls, m.button);
+    symbol_button(next, LV_SYMBOL_RIGHT, c_text());
+    lv_obj_add_event_cb(next, [](lv_event_t *) { photo_step(1); },
+                        LV_EVENT_CLICKED, nullptr);
+
+    lv_obj_add_event_cb(area, [](lv_event_t *) {
+        lv_indev_t *indev = lv_indev_active();
+        if (indev == nullptr || g.photo_zoom > 1) return;
+        const lv_dir_t dir = lv_indev_get_gesture_dir(indev);
+        if (dir == LV_DIR_LEFT) photo_step(1);
+        else if (dir == LV_DIR_RIGHT) photo_step(-1);
+    }, LV_EVENT_GESTURE, nullptr);
 }
 
 void build_header(lv_obj_t *root)
@@ -972,12 +1470,20 @@ void build_header(lv_obj_t *root)
     lv_obj_set_flex_grow(title_col, 1);
     lv_obj_set_width(title_col, 1);
     flex_col(title_col, 1);
-    std::string title = g.player_view && current_file() != nullptr
-                            ? current_file()->name
-                            : T("media.title");
+    std::string title;
     std::string subtitle;
-    if (g.player_view && current_file() != nullptr)
+    if (g.photo_viewer && g.photo_index >= 0 &&
+        g.photo_index < (int)g.photos.size())
     {
+        title = g.photos[g.photo_index].name;
+        char meta[64];
+        snprintf(meta, sizeof(meta), "%d / %d", g.photo_index + 1,
+                 (int)g.photos.size());
+        subtitle = meta;
+    }
+    else if (g.player_view && current_file() != nullptr)
+    {
+        title = current_file()->name;
         subtitle = current_file()->kind == MediaKind::Video
                        ? T("media.video")
                        : T("media.audio");
@@ -988,6 +1494,7 @@ void build_header(lv_obj_t *root)
     }
     else
     {
+        title = T("media.title");
         subtitle = T("media.subtitle");
     }
     lv_obj_t *title_label = label(title_col, title.c_str(),
@@ -999,55 +1506,160 @@ void build_header(lv_obj_t *root)
     lv_obj_set_width(sub, lv_pct(100));
     lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
 
-    if (!g.player_view)
+    if (!g.photo_viewer && !g.player_view)
     {
         lv_obj_t *add = circle_button(header, m.button);
         symbol_button(add, LV_SYMBOL_PLUS, c_text());
-        lv_obj_add_event_cb(add, [](lv_event_t *) { pick_media(); },
-                            LV_EVENT_CLICKED, nullptr);
+        lv_obj_add_event_cb(add, [](lv_event_t *) {
+            if (g.tab == 0) open_photo_picker();
+            else pick_media();
+        }, LV_EVENT_CLICKED, nullptr);
         lv_obj_t *refresh = circle_button(header, m.button);
         symbol_button(refresh, LV_SYMBOL_REFRESH, c_text());
         lv_obj_add_event_cb(refresh, [](lv_event_t *) {
-            scan_media();
+            if (g.tab == 0) load_photos();
+            else scan_media();
             rebuild();
         }, LV_EVENT_CLICKED, nullptr);
     }
 }
 
+const char *tab_symbol(int tab)
+{
+    return tab == 0 ? LV_SYMBOL_IMAGE
+                    : tab == 1 ? LV_SYMBOL_AUDIO : LV_SYMBOL_VIDEO;
+}
+
+const char *tab_title(int tab)
+{
+    return T(tab == 0 ? "media.photos"
+                      : tab == 1 ? "media.music" : "media.videos");
+}
+
+int tab_count(int tab)
+{
+    if (tab == 0) return (int)g.photos.size();
+    int count = 0;
+    for (const MediaFile &file : g.files)
+    {
+        if ((tab == 1 && file.kind == MediaKind::Audio) ||
+            (tab == 2 && file.kind == MediaKind::Video))
+        {
+            count++;
+        }
+    }
+    return count;
+}
+
 void build_library(lv_obj_t *root)
 {
     const Metrics &m = g.m;
-    lv_obj_t *tabs = box(root);
-    lv_obj_set_size(tabs, m.w - m.pad * 2, 34);
-    lv_obj_set_pos(tabs, m.pad, m.header_h);
-    lv_obj_set_style_bg_color(tabs, lv_color_hex(c_surface2()), 0);
-    lv_obj_set_style_bg_opa(tabs, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(tabs, 8, 0);
-    lv_obj_set_style_pad_all(tabs, 2, 0);
-    flex_row(tabs, 2);
-    for (int i = 0; i < 2; i++)
+
+    if (m.compact)
     {
-        const bool selected = g.tab == i;
-        lv_obj_t *btn = lv_button_create(tabs);
-        lv_obj_remove_style_all(btn);
-        lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_flex_grow(btn, 1);
-        lv_obj_set_height(btn, 30);
-        lv_obj_set_style_radius(btn, 6, 0);
-        lv_obj_set_style_bg_color(btn, lv_color_hex(c_surface()), 0);
-        lv_obj_set_style_bg_opa(btn, selected ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-        lv_obj_t *text = label(btn, T(i == 0 ? "media.music" : "media.videos"),
-                               font_at(14), selected ? c_text() : c_dim());
-        lv_obj_center(text);
-        lv_obj_add_event_cb(btn, [](lv_event_t *e) {
-            g.tab = (int)(intptr_t)lv_event_get_user_data(e);
-            rebuild();
-        }, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_t *tabs = box(root);
+        lv_obj_set_size(tabs, m.w, 44);
+        lv_obj_set_pos(tabs, 0, m.header_h);
+        lv_obj_set_style_pad_left(tabs, m.pad, 0);
+        lv_obj_set_style_pad_right(tabs, m.pad, 0);
+        flex_row(tabs, 6);
+        for (int i = 0; i < 3; i++)
+        {
+            const bool selected = g.tab == i;
+            lv_obj_t *btn = lv_button_create(tabs);
+            lv_obj_remove_style_all(btn);
+            lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_height(btn, 36);
+            lv_obj_set_style_pad_left(btn, 14, 0);
+            lv_obj_set_style_pad_right(btn, 14, 0);
+            lv_obj_set_style_radius(btn, 999, 0);
+            lv_obj_set_style_bg_color(btn, lv_color_hex(c_accent()), 0);
+            lv_obj_set_style_bg_opa(btn, selected ? 36 : LV_OPA_TRANSP, 0);
+            flex_row(btn, 8);
+            lv_obj_t *icon = label(btn, tab_symbol(i), &lv_font_montserrat_20,
+                                   selected ? c_accent() : c_dim());
+            (void)icon;
+            lv_obj_t *text = label(btn, tab_title(i), font_at(14),
+                                   selected ? c_accent() : c_dim());
+            (void)text;
+            lv_obj_add_event_cb(btn, [](lv_event_t *e) {
+                g.tab = (int)(intptr_t)lv_event_get_user_data(e);
+                rebuild();
+            }, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        }
+        g.content_x = 0;
+        g.content_y = m.header_h + 44;
+        g.content_w = m.w;
+        g.content_h = m.h - g.content_y;
+    }
+    else
+    {
+        const int side_w = 180;
+        lv_obj_t *side = lv_obj_create(root);
+        lv_obj_set_size(side, side_w, m.h - m.header_h);
+        lv_obj_set_pos(side, 0, m.header_h);
+        lv_obj_set_style_bg_color(side, lv_color_hex(c_surface()), 0);
+        lv_obj_set_style_bg_opa(side, 90, 0);
+        lv_obj_set_style_border_width(side, 1, 0);
+        lv_obj_set_style_border_side(side, LV_BORDER_SIDE_RIGHT, 0);
+        lv_obj_set_style_border_color(side, lv_color_hex(c_border()), 0);
+        lv_obj_set_style_radius(side, 0, 0);
+        lv_obj_set_style_pad_left(side, 10, 0);
+        lv_obj_set_style_pad_right(side, 10, 0);
+        lv_obj_set_style_pad_top(side, 8, 0);
+        lv_obj_set_style_pad_bottom(side, 12, 0);
+        lv_obj_set_style_pad_row(side, 4, 0);
+        lv_obj_set_flex_flow(side, LV_FLEX_FLOW_COLUMN);
+        lv_obj_clear_flag(side, LV_OBJ_FLAG_SCROLLABLE);
+
+        lv_obj_t *cap = label(side, T("media.library"), font_at(12), c_dim());
+        lv_obj_set_style_pad_left(cap, 10, 0);
+        lv_obj_set_style_pad_top(cap, 4, 0);
+        lv_obj_set_style_pad_bottom(cap, 4, 0);
+
+        for (int i = 0; i < 3; i++)
+        {
+            const bool selected = g.tab == i;
+            lv_obj_t *btn = lv_button_create(side);
+            lv_obj_remove_style_all(btn);
+            lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_size(btn, side_w - 20, 44);
+            lv_obj_set_style_radius(btn, 10, 0);
+            lv_obj_set_style_bg_color(btn, lv_color_hex(c_accent()), 0);
+            lv_obj_set_style_bg_opa(btn, selected ? 36 : LV_OPA_TRANSP, 0);
+            lv_obj_set_style_pad_left(btn, 10, 0);
+            lv_obj_set_style_pad_right(btn, 10, 0);
+            flex_row(btn, 10);
+            label(btn, tab_symbol(i), &lv_font_montserrat_20,
+                  selected ? c_accent() : c_dim());
+            lv_obj_t *text = label(btn, tab_title(i), font_at(15),
+                                   selected ? c_accent() : c_dim());
+            lv_obj_set_flex_grow(text, 1);
+            lv_obj_set_width(text, 1);
+            char count[16];
+            snprintf(count, sizeof(count), "%d", tab_count(i));
+            lv_obj_t *badge = label(btn, count, font_at(11), c_dim());
+            (void)badge;
+            lv_obj_add_event_cb(btn, [](lv_event_t *e) {
+                g.tab = (int)(intptr_t)lv_event_get_user_data(e);
+                rebuild();
+            }, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        }
+        g.content_x = side_w;
+        g.content_y = m.header_h;
+        g.content_w = m.w - side_w;
+        g.content_h = m.h - m.header_h;
+    }
+
+    if (g.tab == 0)
+    {
+        build_photo_grid(root);
+        return;
     }
 
     lv_obj_t *scroll = lv_obj_create(root);
-    lv_obj_set_size(scroll, m.w, m.h - m.header_h - 40);
-    lv_obj_set_pos(scroll, 0, m.header_h + 40);
+    lv_obj_set_size(scroll, g.content_w, g.content_h);
+    lv_obj_set_pos(scroll, g.content_x, g.content_y);
     lv_obj_set_style_pad_left(scroll, m.pad, 0);
     lv_obj_set_style_pad_right(scroll, m.pad, 0);
     lv_obj_set_style_pad_top(scroll, 6, 0);
@@ -1164,7 +1776,10 @@ void build_player(lv_obj_t *root)
                                font_at(14), c_dim());
         lv_obj_center(hint);
         g.video_hint = hint;
-        if (g.video_dsc_ready) lv_obj_add_flag(hint, LV_OBJ_FLAG_HIDDEN);
+        if (g.video_dsc_ready || !g_player.error().empty())
+        {
+            lv_obj_add_flag(hint, LV_OBJ_FLAG_HIDDEN);
+        }
     }
     else
     {
@@ -1263,13 +1878,14 @@ void build_player(lv_obj_t *root)
     lv_obj_add_event_cb(next, [](lv_event_t *) { play_relative(1); },
                         LV_EVENT_CLICKED, nullptr);
 
-    if (!g_player.error().empty())
+    g.error_label = label(controls, g_player.error().c_str(), font_at(12),
+                          c_dim());
+    lv_obj_set_width(g.error_label, lv_pct(100));
+    lv_label_set_long_mode(g.error_label, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(g.error_label, LV_TEXT_ALIGN_CENTER, 0);
+    if (g_player.error().empty())
     {
-        lv_obj_t *error = label(controls, g_player.error().c_str(),
-                                font_at(12), c_dim());
-        lv_obj_set_width(error, lv_pct(100));
-        lv_label_set_long_mode(error, LV_LABEL_LONG_DOT);
-        lv_obj_set_style_text_align(error, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_add_flag(g.error_label, LV_OBJ_FLAG_HIDDEN);
     }
 
     update_progress_labels();
@@ -1295,9 +1911,11 @@ void rebuild()
     g.duration = nullptr;
     g.play_btn = nullptr;
     g.play_label = nullptr;
+    g.error_label = nullptr;
 
     build_header(g.root);
-    if (g.player_view) build_player(g.root);
+    if (g.photo_viewer) build_photo_viewer(g.root);
+    else if (g.player_view) build_player(g.root);
     else build_library(g.root);
 
     ldesk::SwipeGesture::Config cfg;
@@ -1320,7 +1938,9 @@ void rebuild()
         ldesk_app_request_home();
     };
     g_swipe.init(cfg);
-    g_swipe.set_scrolls(g.player_view ? g.video_area : g.list_scroll, nullptr);
+    g_swipe.set_scrolls(g.photo_viewer ? g.photo_area
+                        : g.player_view ? g.video_area
+                                        : g.list_scroll, nullptr);
 }
 
 void init_metrics(int width, int height)
@@ -1338,6 +1958,8 @@ void init_metrics(int width, int height)
     m.button = m.compact ? 48 : 44;
     m.row_h = m.compact ? 60 : 56;
     m.radius = m.compact ? 12 : 14;
+    m.columns = layout.portrait ? 2 : 3;
+    m.label_h = m.compact ? 28 : 24;
 }
 
 } /* namespace */
@@ -1348,36 +1970,17 @@ extern "C" int ldesk_app_main(lv_obj_t *parent)
     lv_obj_t *screen = lv_screen_active();
     init_metrics((int)lv_obj_get_width(screen), (int)lv_obj_get_height(screen));
     const BackendCaps available = caps();
-    fprintf(stderr, "mediaplayer: backend gst=%d ffmpeg=%d ffplay=%d ffprobe=%d\n",
+    fprintf(stderr, "media: backend gst=%d ffmpeg=%d ffplay=%d ffprobe=%d\n",
             available.gst ? 1 : 0, available.ffmpeg ? 1 : 0,
             available.ffplay ? 1 : 0, available.ffprobe ? 1 : 0);
-    g.picker_dir = ldesk_settings_get("mediaplayer.dir", "");
+    g.picker_dir = ldesk_settings_get("media.dir", "");
+    if (g.picker_dir.empty())
+    {
+        g.picker_dir = ldesk_settings_get("mediaplayer.dir", "");
+    }
     if (g.picker_dir.empty()) g.picker_dir = home_dir();
     load_files();
-
-    const char *initial = getenv("LDESK_APP_FILE");
-    if (initial != nullptr && initial[0] != '\0')
-    {
-        const std::string path(initial);
-        add_file(path);
-        for (size_t i = 0; i < g.files.size(); i++)
-        {
-            if (g.files[i].path == path)
-            {
-                g.tab = g.files[i].kind == MediaKind::Video ? 1 : 0;
-                g.root = lv_obj_create(parent);
-                lv_obj_set_size(g.root, lv_pct(100), lv_pct(100));
-                lv_obj_set_pos(g.root, 0, 0);
-                lv_obj_set_style_pad_all(g.root, 0, 0);
-                lv_obj_set_style_border_width(g.root, 0, 0);
-                lv_obj_set_style_radius(g.root, 0, 0);
-                lv_obj_set_style_bg_color(g.root, lv_color_hex(c_bg()), 0);
-                lv_obj_set_style_bg_opa(g.root, LV_OPA_COVER, 0);
-                open_player((int)i);
-                return 0;
-            }
-        }
-    }
+    load_photos();
 
     g.root = lv_obj_create(parent);
     lv_obj_set_size(g.root, lv_pct(100), lv_pct(100));
@@ -1387,10 +1990,43 @@ extern "C" int ldesk_app_main(lv_obj_t *parent)
     lv_obj_set_style_radius(g.root, 0, 0);
     lv_obj_set_style_bg_color(g.root, lv_color_hex(c_bg()), 0);
     lv_obj_set_style_bg_opa(g.root, LV_OPA_COVER, 0);
-    rebuild();
+
+    const char *initial = getenv("LDESK_APP_FILE");
+    if (initial != nullptr && initial[0] != '\0')
+    {
+        const std::string path(initial);
+        if (has_image_ext(path))
+        {
+            add_photo(path, false);
+            for (size_t i = 0; i < g.photos.size(); i++)
+            {
+                if (g.photos[i].path == path)
+                {
+                    g.tab = 0;
+                    open_photo_index((int)i);
+                    rebuild();
+                    break;
+                }
+            }
+        }
+        else
+        {
+            add_file(path);
+            for (size_t i = 0; i < g.files.size(); i++)
+            {
+                if (g.files[i].path == path)
+                {
+                    g.tab = g.files[i].kind == MediaKind::Video ? 2 : 1;
+                    open_player((int)i);
+                    break;
+                }
+            }
+        }
+    }
+
+    if (!g.photo_viewer && !g.player_view) rebuild();
     return 0;
 }
-
 extern "C" void ldesk_app_deinit(void)
 {
     g_player.stop();
@@ -1401,5 +2037,6 @@ extern "C" void ldesk_app_deinit(void)
         g.timer = nullptr;
     }
     g.files.clear();
+    g.photos.clear();
     g.root = nullptr;
 }

@@ -5,7 +5,7 @@
 ## 分层
 
 ```text
-Apps(HMI): settings / terminal / filemgr / imageviewer / mediaplayer
+Apps(HMI): settings / terminal / filemgr / media
   └─ app-sdk
 Shell: AppManager / ProcessRuntime / UI Framework(LVGL glue)
 Services(纯 C/C++,无 LVGL): conf / log / image / input-core / display
