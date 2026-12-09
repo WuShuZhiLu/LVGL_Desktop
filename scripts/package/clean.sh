@@ -1,5 +1,6 @@
 #!/bin/sh
-# 包内清理:在板机本地执行,清除之前版本安装的全部内容(应用数据保留)
+# 包内清理:只移除旧版本安装、当前版本已不再提供的路径。
+# 当前版本仍提供的文件由 install.sh 覆盖;完整卸载用 uninstall.sh。
 if [ "$(id -u)" -ne 0 ] && [ "${LDESK_PKG_NO_SUDO:-0}" != "1" ]
 then
     if command -v sudo >/dev/null 2>&1
@@ -12,11 +13,10 @@ fi
 set -eu
 . "$(dirname "$0")/common.sh"
 
-echo "clean:"
-echo "  bin:  $REMOTE_BIN/ldesk $REMOTE_BIN/ldesk-app-host $REMOTE_BIN/ldesk-cast"
-echo "  conf: $REMOTE_CONF"
-echo "  apps: $APPS_DIR"
-echo "  res:  $REMOTE_WALLPAPERS $REMOTE_LANG $REMOTE_FONTS $REMOTE_LIB"
+echo "clean obsolete:"
+echo "  apps: $APPS_DIR/imageviewer $APPS_DIR/mediaplayer"
+echo "  res:  /usr/share/ldesk/wallpapers"
+echo "  quirks: $REMOTE_QUIRKS"
 
 if [ "$YES" != "1" ]
 then
@@ -25,16 +25,14 @@ then
     [ "$answer" = "y" ] || [ "$answer" = "Y" ] || exit 1
 fi
 
-rm -f "$REMOTE_BIN/ldesk" "$REMOTE_BIN/ldesk-app-host" "$REMOTE_BIN/ldesk-cast"
-
-# 配置与资源整目录删除
-rm -rf "$REMOTE_CONF" "$APPS_DIR"
-rm -rf "$REMOTE_WALLPAPERS" "$REMOTE_LANG" "$REMOTE_FONTS" "$REMOTE_LIB"
+# v0.2.0: 独立的图片查看器/媒体播放器合并为 media。
+rm -rf "$APPS_DIR/imageviewer" "$APPS_DIR/mediaplayer"
 
 # 历史版本遗留路径
 rm -rf /usr/share/ldesk/wallpapers
 
-# 只移除本产品安装的 quirks 文件,保留发行版自带数据
+# 旧版本安装的 quirks 由 install.sh 重新安装当前集合;
+# 只移除本产品安装的文件,保留发行版自带数据。
 if [ -f "$REMOTE_QUIRKS/.ldesk-quirks" ]
 then
     rm -f "$REMOTE_QUIRKS"/*.quirks "$REMOTE_QUIRKS/.ldesk-quirks"
